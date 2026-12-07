@@ -1,0 +1,32 @@
+# Leo Naderi
+
+> Leo Naderi is a co-founder of Artesiana and Sachbearbeiter.io in Berlin, where he leads product and engineering. He builds products with language models, one after another, and comes from Mainz.
+
+This is his personal site, https://www.leonaderi.com: one page, read from the bottom up. The facts are in the CV as plain text. Updated 2026-12-07.
+
+## Products
+
+- [Sachbearbeiter.io](https://sachbearbeiter.io): an AI employee for German tax firms
+- [Artesiana](https://www.artesiana.de): agents for document-heavy work; four million documents so far
+- [Agent2](https://www.getagent2.dev): open-source runtime for production agents
+- [Meditor24](https://www.meditor24.de): reads a medical practice's billing before it is filed
+- [Trawl](https://trawlmcp.com): lets agents read the social web
+- [PraxisBridge](https://www.praxisbridge.de): one interface to German practice software
+- [Bridge Anything](https://github.com/Artesiana/bridge-anything): builds an API for software that has none
+- [Kontaktscanner](https://www.kontaktscanner.de): finds business contacts
+- [Skill Viewer](https://github.com/duozokker/skill-viewer): shows what your agent sees; a macOS app for agent skills, open source
+
+## About
+
+- [CV as plain text](https://www.leonaderi.com/cv.txt): products, experience, education, awards, contact
+
+## Profiles
+
+- [GitHub](https://github.com/duozokker)
+- [LinkedIn](https://www.linkedin.com/in/leo-naderi/)
+- [X](https://x.com/nichtleoo)
+- [Instagram](https://www.instagram.com/nicht.leo/)
+
+## Contact
+
+- [Email](mailto:leoschayan@gmail.com)

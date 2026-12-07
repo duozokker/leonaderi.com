@@ -1,0 +1,9 @@
+{
+ "name": "train_far",
+ "says": "an electric train passing far away across the valley, a soft distant pass",
+ "space": "hall",
+ "dur": 4.2,
+ "layers": [
+  {"sound": "train/pass", "seed": 0, "cut": [0.4, 4.6], "lowpass": 1400, "highpass": 110, "gain": -8, "fade_in": 1.3, "fade_out": 1.5}
+ ]
+}

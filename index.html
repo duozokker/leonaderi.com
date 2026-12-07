@@ -1,190 +1,309 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Leo Naderi | Interactive Portfolio World</title>
-  <meta name="description" content="Explore Leo Naderi's interactive retro-style portfolio world. Discover projects, company work, and contact paths through a playable pixel town." />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Leo Naderi, co-founder of Artesiana and Sachbearbeiter.io</title>
+  <meta name="description" content="I build products with language models: Sachbearbeiter.io, Artesiana, Agent2, Meditor24, Trawl. Co-founder, Berlin." />
   <meta name="author" content="Leo Naderi" />
-  <meta name="theme-color" content="#2b6cb0" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <link rel="canonical" href="https://www.leonaderi.com/" />
+  <!-- one colour: the sheet follows the sun over Berlin, not the reader's system (src/main.ts turns it at night) -->
+  <meta name="theme-color" content="#fcfcfc" />
+  <meta name="color-scheme" content="light" />
 
-  <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="Leo Naderi Portfolio" />
-  <meta property="og:title" content="Leo Naderi | Interactive Portfolio World" />
-  <meta property="og:description" content="A playful pixel-world portfolio: projects, business, and story-driven interactions in one experience." />
-  <meta property="og:url" content="https://leonaderi.com/" />
-  <meta property="og:image" content="https://leonaderi.com/assets/pictures/leo-headshot-og.jpg" />
-  <meta property="og:image:alt" content="Portrait of Leo Naderi" />
+  <!-- Link previews (WhatsApp, iMessage, LinkedIn, Slack, X) read these. Keep them early in the head. -->
+  <meta property="og:type" content="profile" />
+  <meta property="og:site_name" content="Leo Naderi" />
+  <meta property="og:title" content="Leo Naderi" />
+  <meta property="og:description" content="I build Sachbearbeiter.io, Artesiana, Agent2 and Trawl with language models. Berlin." />
+  <meta property="og:url" content="https://www.leonaderi.com/" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:image" content="https://www.leonaderi.com/og.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="1200" />
-
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Leo Naderi, co-founder of Artesiana and Sachbearbeiter.io. A drawing made of text characters." />
+  <meta property="profile:first_name" content="Leo" />
+  <meta property="profile:last_name" content="Naderi" />
+  <meta property="profile:username" content="duozokker" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Leo Naderi | Interactive Portfolio World" />
-  <meta name="twitter:description" content="Explore Leo Naderi's playable pixel portfolio and discover projects, company work, and contact links." />
-  <meta name="twitter:image" content="https://leonaderi.com/assets/pictures/leo-headshot-og.jpg" />
+  <meta name="twitter:site" content="@nichtleoo" />
+  <meta name="twitter:creator" content="@nichtleoo" />
+  <meta name="twitter:title" content="Leo Naderi" />
+  <meta name="twitter:description" content="I build Sachbearbeiter.io, Artesiana, Agent2 and Trawl with language models. Berlin." />
+  <meta name="twitter:image" content="https://www.leonaderi.com/og.png" />
+  <meta name="twitter:image:alt" content="Leo Naderi, co-founder of Artesiana and Sachbearbeiter.io. A drawing made of text characters." />
 
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/site.webmanifest" />
-  <link rel="preload" href="/fonts/press-start-2p-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/src/style.css">
+  <link rel="alternate" type="text/plain" href="/cv.txt" title="CV as plain text" />
 
   <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "Person",
-    "name": "Leo Naderi",
-    "url": "https://leonaderi.com/",
-    "image": "https://leonaderi.com/assets/pictures/leo-headshot-og.jpg",
-    "jobTitle": "Developer & Creator",
-    "worksFor": {
-      "@type": "Organization",
-      "name": "Artesiana",
-      "url": "https://artesiana.de"
-    },
-    "sameAs": [
-      "https://www.linkedin.com/in/leo-naderi-3a9761307",
-      "https://github.com/duozokker"
-    ]
-  }
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://www.leonaderi.com/#site",
+          "url": "https://www.leonaderi.com/",
+          "name": "Leo Naderi",
+          "inLanguage": "en",
+          "publisher": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "ProfilePage",
+          "@id": "https://www.leonaderi.com/#profile",
+          "url": "https://www.leonaderi.com/",
+          "name": "Leo Naderi",
+          "description": "Leo Naderi is a co-founder of Artesiana and Sachbearbeiter.io in Berlin. He builds products with language models.",
+          "inLanguage": "en",
+          "dateModified": "2026-12-07",
+          "isPartOf": { "@id": "https://www.leonaderi.com/#site" },
+          "mainEntity": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "Person",
+          "@id": "https://www.leonaderi.com/#leo",
+          "name": "Leo Naderi",
+          "alternateName": "Leo Schayan Naderi",
+          "url": "https://www.leonaderi.com/",
+          "mainEntityOfPage": { "@id": "https://www.leonaderi.com/#profile" },
+          "description": "Co-founder of Artesiana and Sachbearbeiter.io. He builds products with language models and leads product and engineering.",
+          "jobTitle": "Co-founder",
+          "worksFor": [
+            { "@id": "https://www.artesiana.de/#org" },
+            { "@id": "https://sachbearbeiter.io/#org" }
+          ],
+          "alumniOf": {
+            "@type": "CollegeOrUniversity",
+            "name": "Technische Universität Darmstadt",
+            "url": "https://www.tu-darmstadt.de"
+          },
+          "affiliation": {
+            "@type": "CollegeOrUniversity",
+            "name": "Technische Universität Berlin",
+            "url": "https://www.tu.berlin"
+          },
+          "homeLocation": {
+            "@type": "City",
+            "name": "Berlin",
+            "address": { "@type": "PostalAddress", "addressLocality": "Berlin", "addressCountry": "DE" }
+          },
+          "knowsAbout": [
+            "Large language models",
+            "AI agents",
+            "Document processing",
+            "Optical character recognition",
+            "Product development"
+          ],
+          "award": "Jugend forscht",
+          "sameAs": [
+            "https://github.com/duozokker",
+            "https://www.linkedin.com/in/leo-naderi/",
+            "https://x.com/nichtleoo",
+            "https://www.instagram.com/nicht.leo/"
+          ]
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://www.artesiana.de/#org",
+          "name": "Artesiana",
+          "url": "https://www.artesiana.de",
+          "foundingDate": "2025",
+          "description": "Builds and operates AI systems for document-heavy work.",
+          "founder": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://sachbearbeiter.io/#org",
+          "name": "Sachbearbeiter.io",
+          "url": "https://sachbearbeiter.io",
+          "foundingDate": "2026",
+          "description": "An AI employee for German tax firms.",
+          "founder": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "Agent2",
+          "url": "https://www.getagent2.dev",
+          "description": "Open-source runtime for production agents.",
+          "creator": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "Meditor24",
+          "url": "https://www.meditor24.de",
+          "description": "Reads a medical practice's billing before it is filed.",
+          "creator": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "Trawl",
+          "url": "https://trawlmcp.com",
+          "description": "Lets agents read the social web.",
+          "creator": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "PraxisBridge",
+          "url": "https://www.praxisbridge.de",
+          "description": "One interface to German practice software.",
+          "creator": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "Bridge Anything",
+          "url": "https://github.com/Artesiana/bridge-anything",
+          "description": "Builds an API for software that has none.",
+          "creator": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "Kontaktscanner",
+          "url": "https://www.kontaktscanner.de",
+          "description": "Finds business contacts.",
+          "creator": { "@id": "https://www.leonaderi.com/#leo" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "Skill Viewer",
+          "url": "https://github.com/duozokker/skill-viewer",
+          "description": "Shows what your agent sees.",
+          "creator": { "@id": "https://www.leonaderi.com/#leo" }
+        }
+      ]
+    }
   </script>
+
+  <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/style.css" />
 </head>
-
 <body>
-  <!-- Crawlable summary of the world for search engines and screen readers. -->
-  <header id="seo-header" class="visually-hidden">
-    <h1>Leo Naderi: Interactive Portfolio World</h1>
-    <p>
-      Leo Naderi is a developer and creator. This website is a playable pixel town:
-      walk around, talk to the townsfolk, and visit the buildings to find his work.
-    </p>
-    <nav aria-label="Profile links">
-      <ul>
-        <li><a href="https://artesiana.de" tabindex="-1">Artesiana (company)</a></li>
-        <li><a href="https://github.com/duozokker" tabindex="-1">GitHub</a></li>
-        <li><a href="https://www.linkedin.com/in/leo-naderi-3a9761307" tabindex="-1">LinkedIn</a></li>
-      </ul>
-    </nav>
-  </header>
+  <a class="skip" href="#now">Skip to now</a>
 
-  <noscript>
-    <div class="noscript-panel">
-      <h2>This portfolio is a small game and needs JavaScript.</h2>
-      <p>
-        Without it, here are the important links:
-        <a href="https://artesiana.de">Artesiana</a>,
-        <a href="https://github.com/duozokker">GitHub</a>,
-        <a href="https://www.linkedin.com/in/leo-naderi-3a9761307">LinkedIn</a>.
-      </p>
-    </div>
-  </noscript>
-
-  <div id="game-container">
-    <canvas id="game-canvas" aria-label="Leo Naderi's portfolio world. Move with WASD or arrow keys, interact with E, Enter, or Space."></canvas>
-  </div>
-
-  <!-- Strong Debug Inspection Panel -->
-  <div id="debug-panel" class="hidden retro-window">
-    <h3>Engine Inspection</h3>
-    <div class="debug-row">FPS: <span id="debug-fps" class="debug-val">0</span></div>
-    <div class="debug-row">Objects: <span id="debug-objs" class="debug-val">0</span></div>
-    <div class="debug-row">Cam Pos: <span id="debug-cam" class="debug-val">0,0</span></div>
-    <div class="debug-row">Player Pos: <span id="debug-player" class="debug-val">0,0</span></div>
-    <div class="debug-row">State: <span id="debug-state" class="debug-val">IDLE</span></div>
-    <div class="debug-hint">[F3] Close Debugger</div>
-  </div>
-
-  <!-- Onboarding Screen -->
-  <div id="onboarding-ui">
-    <div class="onboarding-content retro-window">
-      <h2>Welcome to Leo's World</h2>
-      <p>Use WASD, arrows, or the on-screen D-pad to move.<br>Press E, Enter, or SPACE near buildings and people.</p>
-      <button id="start-btn" class="retro-btn">Start Game</button>
-    </div>
-  </div>
-
-  <!-- HUD Overlay -->
-  <div id="hud-ui">
-    <!-- Top Left: Profile -->
-    <div class="hud-profile">
-      <div class="hud-avatar" role="img" aria-label="Pixel portrait of Leo Naderi"></div>
-      <div class="hud-info">
-        <h4>Leo Naderi</h4>
-        <p>Developer & Creator</p>
+  <!-- One tall sheet, read from the bottom up: the sky first, now last. -->
+  <main class="shell">
+    <section class="scene left sky" id="sky" aria-labelledby="sky-title">
+      <div class="text">
+        <h2 id="sky-title">So much to do.</h2>
+        <p>So many interests.</p>
       </div>
-    </div>
+      <div class="fig" data-scene="sky" role="img" aria-label="The night sky, drawn in characters."><!-- scene:sky --></div>
+    </section>
 
-    <!-- Top Right: Quick Links -->
-    <div class="hud-links">
-      <button id="banner-btn" class="hud-link" title="Toggle Banners" aria-label="Toggle building name tags">TAGS</button>
-      <button id="lang-btn" class="hud-link" title="Toggle Language" aria-label="Toggle language">EN</button>
-      <div class="hud-zoom">
-        <button id="btn-zoom-in" class="hud-link" title="Zoom In" aria-label="Zoom in">+</button>
-        <button id="btn-zoom-out" class="hud-link" title="Zoom Out" aria-label="Zoom out">-</button>
+    <section class="scene right" id="mainz" aria-labelledby="mainz-title">
+      <div class="text">
+        <h2 id="mainz-title">Mainz</h2>
+        <ul class="rows">
+          <li data-symbol="ipod"><span class="when">at 9</span><span>Jailbroke an iPod.</span><span class="more">Then whole days on Cydia, writing tweaks.</span></li>
+          <li data-symbol="discord"><span class="when">at 13</span><span>A Discord community.</span><span class="more">Hundreds of members and a Patreon. Where I learned to program.</span></li>
+          <li data-symbol="wallet"><span class="when">2019</span><span><a href="https://github.com/duozokker/DiscordWallet">DiscordWallet</a>, a Bitcoin wallet bot.</span><span class="more">Send and receive Bitcoin inside Discord. Thousands used it.</span></li>
+          <li data-symbol="tiktok"><span class="when">2020</span><span>Short videos.</span><span class="more">15 million views a month, for months. Sponsors paid.</span></li>
+          <li data-symbol="jufo"><span class="when">2021</span><span>Jugend forscht award, for a <a href="https://github.com/duozokker/blockchain-facharbeit">blockchain</a> written at school.</span><span class="more">Jugend forscht is Germany's national science competition for young people.</span></li>
+        </ul>
+        <p class="gloss" data-gloss aria-hidden="true" hidden></p>
       </div>
-    </div>
-  </div>
+      <div class="fig" data-scene="mainz" role="img" aria-label="Mainz Cathedral above the Rhine, drawn in characters."><!-- scene:mainz --></div>
+    </section>
 
-  <!-- Dialog UI (Pokemon Style) -->
-  <div id="dialog-ui" class="hidden retro-window" role="dialog" aria-labelledby="dialog-title">
-    <div class="dialog-box">
-      <div class="dialog-avatar" aria-hidden="true"></div>
-      <div class="dialog-content">
-        <h3 id="dialog-title">Name</h3>
-        <p id="dialog-body" aria-hidden="true">Text goes here...</p>
-        <div id="dialog-actions" class="hidden">
-          <!-- Dynamic Action Buttons will spawn here -->
-        </div>
+    <section class="scene left" id="darmstadt" aria-labelledby="darmstadt-title">
+      <div class="text">
+        <h2 id="darmstadt-title">Darmstadt</h2>
+        <ul class="rows">
+          <li data-symbol="tuda"><span class="when">2021–2024</span><span>TU Darmstadt. B.Sc. Information Systems.</span></li>
+          <li data-symbol="tutor"><span class="when">2023</span><span>Tutor, algorithms and data structures.</span></li>
+          <li data-symbol="heraeus"><span class="when">2023</span><span>Heraeus. An AI application, as a student.</span><span class="more">Heraeus is a German technology group built on precious metals.</span></li>
+          <li data-symbol="flashgen"><span class="when">2025</span><span><a href="https://github.com/duozokker/Thesis-FlashGen">FlashGen</a>, the thesis. 1.0, the top mark.</span><span class="more">Flashcards made by AI. Two thousand people used it at once in its first two days.</span></li>
+        </ul>
+        <p class="gloss" data-gloss aria-hidden="true" hidden></p>
       </div>
-      <div class="dialog-arrow"></div>
-    </div>
-  </div>
-  <!-- Full dialog text for assistive tech; the visible text types in letter by letter. -->
-  <div id="dialog-live" class="visually-hidden" aria-live="polite"></div>
+      <div class="fig" data-scene="darmstadt" role="img" aria-label="The Lion Gate at Park Rosenhöhe in Darmstadt, drawn in characters."><!-- scene:darmstadt --></div>
+    </section>
 
-  <!-- Projects Lab Overlay -->
-  <div id="projects-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="projects-title">
-    <div class="overlay-window retro-window">
-      <h2 id="projects-title">Projects</h2>
-      <div id="projects-list" class="overlay-cards"></div>
-      <div class="overlay-footer">
-        <button id="projects-close" class="retro-btn retro-btn-secondary">Close</button>
+    <section class="scene right" id="berlin" aria-labelledby="berlin-title">
+      <div class="text">
+        <h2 id="berlin-title">Berlin</h2>
+        <ul class="rows">
+          <li data-symbol="tuberlin"><span class="when">2025–</span><span>TU Berlin. M.Sc. Information Systems.</span></li>
+          <li data-symbol="artesiana"><span class="when">2025</span><span>Artesiana founded.</span></li>
+        </ul>
       </div>
-    </div>
-  </div>
+      <div class="fig" data-scene="berlin" role="img" aria-label="The Körnerpark in Neukölln, Berlin: a sunken garden with an arcade wall and a water basin, drawn in characters."><!-- scene:berlin --></div>
+    </section>
 
-  <!-- Birthday Overlay (Alma's easter egg) -->
-  <div id="birthday-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="birthday-title">
-    <div id="birthday-hearts" aria-hidden="true"></div>
-    <div class="overlay-window retro-window birthday-window">
-      <div class="birthday-cake" aria-hidden="true">🎂</div>
-      <h2 id="birthday-title">Happy Birthday!</h2>
-      <p id="birthday-intro"></p>
-      <div id="birthday-gifts" class="overlay-cards"></div>
-      <p id="birthday-outro" class="birthday-outro"></p>
-      <p id="birthday-signature" class="birthday-signature"></p>
-      <div class="overlay-footer">
-        <button id="birthday-close" class="retro-btn">Back to town</button>
-      </div>
-    </div>
-  </div>
+    <section class="scene left now" id="now" aria-labelledby="now-title">
+      <header class="text">
+        <h1 id="now-title">Leo Naderi</h1>
+        <p>Co-founder of Artesiana and Sachbearbeiter.io.</p>
+        <p class="grey">Berlin<span data-clock></span></p>
+        <ul class="links">
+          <li><a href="mailto:leoschayan@gmail.com" data-print="leoschayan@gmail.com">mail</a></li>
+          <li><a href="https://github.com/duozokker" rel="me">github</a></li>
+          <li><a href="https://www.linkedin.com/in/leo-naderi/" rel="me">linkedin</a></li>
+          <li><a href="https://x.com/nichtleoo" rel="me">x</a></li>
+          <li><a href="https://www.instagram.com/nicht.leo/" rel="me">instagram</a></li>
+        </ul>
+        <ul class="works">
+          <li data-symbol="Sb"><span class="sym">Sb</span><span><a href="https://sachbearbeiter.io">Sachbearbeiter.io</a> <span class="what">An AI employee for German tax firms.</span></span><span class="more">Works in the inbox, the document system and DATEV. Nothing leaves the firm without human approval.</span></li>
+          <li data-symbol="Ar"><span class="sym">Ar</span><span><a href="https://www.artesiana.de">Artesiana</a> <span class="what">Agents for document-heavy work. Four million documents so far.</span></span><span class="more">Built and run for the client, hosting included. The first system handled two million documents in its first month.</span></li>
+          <li data-symbol="A2"><span class="sym">A2</span><span><a href="https://www.getagent2.dev">Agent2</a> <span class="what">Open-source runtime for production agents.</span></span><span class="more">A Python framework. An interview with a domain expert becomes an agent with typed output, memory and human approval. MIT.</span></li>
+          <li data-symbol="Md"><span class="sym">Md</span><span><a href="https://www.meditor24.de">Meditor24</a> <span class="what">Reads a medical practice's billing before it is filed.</span></span><span class="more">Opens the billing file in the browser: fee forecast, budget, every anomaly with its amount and source. Patient data stays in the practice.</span></li>
+          <li data-symbol="Tr"><span class="sym">Tr</span><span><a href="https://trawlmcp.com">Trawl</a> <span class="what">Lets agents read the social web.</span></span><span class="more">A hosted MCP server. Public posts, profiles and reviews on seven platforms, read-only.</span></li>
+          <li data-symbol="Pb"><span class="sym">Pb</span><span><a href="https://www.praxisbridge.de">PraxisBridge</a> <span class="what">One interface to German practice software.</span></span><span class="more">Runs inside the practice network, read-only. Many systems, one data model, one local API.</span></li>
+          <li data-symbol="Ba"><span class="sym">Ba</span><span><a href="https://github.com/Artesiana/bridge-anything">Bridge Anything</a> <span class="what">Builds an API for software that has none.</span></span><span class="more">An agent skill. It finds where old software keeps its data and builds REST, MCP and CLI around it. MIT.</span></li>
+          <li data-symbol="Ks"><span class="sym">Ks</span><span><a href="https://www.kontaktscanner.de">Kontaktscanner</a> <span class="what">Finds business contacts.</span></span><span class="more">Searches Google Places by industry and city, adds email and phone, exports the list.</span></li>
+          <li data-symbol="Sv"><span class="sym">Sv</span><span><a href="https://github.com/duozokker/skill-viewer">Skill Viewer</a> <span class="what">Shows what your agent sees.</span></span><span class="more">A native macOS app. Every agent skill on the machine in one list: Claude Code, Codex, Cursor and the rest. MIT.</span></li>
+        </ul>
+        <p class="gloss" data-gloss aria-hidden="true" hidden></p>
+      </header>
+      <div class="fig" data-scene="now" role="img" aria-label="A great circle with nine nodes, a toothed ring and a gnomon, drawn in characters."><!-- scene:now --></div>
+    </section>
+  </main>
 
-  <!-- Mobile Virtual Controls -->
-  <div id="mobile-controls">
-    <div class="dpad">
-      <button id="btn-up" class="dpad-btn up" aria-label="Move up"></button>
-      <button id="btn-left" class="dpad-btn left" aria-label="Move left"></button>
-      <button id="btn-right" class="dpad-btn right" aria-label="Move right"></button>
-      <button id="btn-down" class="dpad-btn down" aria-label="Move down"></button>
-      <div class="dpad-center"></div>
-    </div>
-    <div class="action-buttons">
-      <button id="btn-a" class="action-btn" aria-label="Interact">A</button>
-    </div>
-  </div>
+  <footer class="under">
+    <ul>
+      <li><button type="button" data-sound-toggle aria-pressed="false" hidden>sound off</button></li>
+      <li><button type="button" data-motion-toggle aria-pressed="true" hidden>motion on</button></li>
+      <li><a href="/cv.txt">cv.txt</a></li>
+      <li><a href="/impressum/">impressum</a></li>
+    </ul>
+  </footer>
 
+  <script>
+    // The switches under the sheet get their final words before the first paint, so nothing moves when the
+    // scripts arrive (src/motion.ts and src/sound write the same).
+    (function () {
+      var stored = function (key) {
+        try {
+          return localStorage.getItem(key)
+        } catch (e) {
+          return null
+        }
+      }
+      var sound = document.querySelector('[data-sound-toggle]')
+      var motion = document.querySelector('[data-motion-toggle]')
+      if (sound && (window.AudioContext || window.webkitAudioContext)) {
+        sound.hidden = false
+        sound.textContent = stored('sound') === 'off' ? 'sound off' : 'sound on'
+      }
+      if (motion && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        motion.hidden = false
+        motion.textContent = stored('motion') === 'off' ? 'motion off' : 'motion on'
+      }
+    })();
+    // The page is read from the bottom up, so a fresh visit starts at the bottom.
+    // Reloads, back/forward and #links keep the position the browser gives them.
+    (function () {
+      var nav = performance.getEntriesByType('navigation')[0]
+      // a shared circuit (#12.34.56...) is not a place on the page: it opens at the bottom too
+      var place = location.hash && !/^#\d\d(\.\d\d){0,23}$/.test(location.hash)
+      if (place || (nav && nav.type !== 'navigate')) return
+      window.scrollTo(0, document.documentElement.scrollHeight)
+    })()
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
-
 </html>

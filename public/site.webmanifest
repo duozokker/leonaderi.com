@@ -1,21 +1,17 @@
 {
-  "name": "Leo Naderi | Interactive Portfolio World",
-  "short_name": "Leo's World",
-  "description": "Playable retro-style portfolio world built with Vite, TypeScript, and Kaboom.",
+  "name": "Leo Naderi",
+  "short_name": "Leo Naderi",
+  "description": "Co-founder of Artesiana and Sachbearbeiter.io. Berlin.",
+  "lang": "en",
+  "id": "/",
   "start_url": "/",
-  "display": "standalone",
-  "background_color": "#1a202c",
-  "theme_color": "#2b6cb0",
+  "scope": "/",
+  "display": "browser",
+  "background_color": "#fcfcfc",
+  "theme_color": "#fcfcfc",
   "icons": [
-    {
-      "src": "/icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

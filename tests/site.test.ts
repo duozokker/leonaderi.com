@@ -1,0 +1,201 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { injectScenes, MARKER } from '../build/scenes-plugin.ts'
+import type { SceneStill } from '../build/stills.ts'
+
+const root = resolve(import.meta.dirname, '..')
+const read = (path: string): string => readFileSync(resolve(root, path), 'utf8')
+const index = read('index.html')
+const ORIGIN = 'https://www.leonaderi.com'
+const SCENES = ['sky', 'mainz', 'darmstadt', 'berlin', 'now']
+
+/** Every place a visitor may be sent to. A new link has to be added here on purpose. */
+const LINKS = [
+  'https://sachbearbeiter.io',
+  'https://www.artesiana.de',
+  'https://www.getagent2.dev',
+  'https://www.meditor24.de',
+  'https://trawlmcp.com',
+  'https://www.praxisbridge.de',
+  'https://github.com/Artesiana/bridge-anything',
+  'https://www.kontaktscanner.de',
+  'https://github.com/duozokker/skill-viewer',
+  'https://github.com/duozokker/Thesis-FlashGen',
+  'https://github.com/duozokker/DiscordWallet',
+  'https://github.com/duozokker/blockchain-facharbeit',
+  'https://github.com/duozokker',
+  'https://www.linkedin.com/in/leo-naderi/',
+  'https://x.com/nichtleoo',
+  'https://www.instagram.com/nicht.leo/',
+  'mailto:leoschayan@gmail.com',
+  '/cv.txt',
+  '/impressum/',
+  '#now',
+]
+
+function attributes(html: string, tag: string, name: string): string[] {
+  const found: string[] = []
+  for (const match of html.matchAll(new RegExp(`<${tag}\\b[^>]*?\\s${name}="([^"]*)"`, 'g'))) found.push(match[1])
+  return found
+}
+
+describe('the page', () => {
+  it('links only to known places, and to each of them', () => {
+    const hrefs = attributes(index, 'a', 'href')
+    for (const href of hrefs) expect(LINKS).toContain(href)
+    for (const link of LINKS) expect(hrefs).toContain(link)
+  })
+
+  it('does not mention MandantLink, whose site is down', () => {
+    expect(index).not.toMatch(/mandantlink/i)
+  })
+
+  it('gives every row a key of its own, so a scene can answer to it', () => {
+    const rows = [...index.matchAll(/<ul class="(?:rows|works)">([\s\S]*?)<\/ul>/g)].flatMap((m) => m[1].match(/<li\b[^>]*>/g) ?? [])
+    expect(rows.length).toBe(9 + 5 + 4 + 2)
+    const keys = rows.map((li) => /data-symbol="([a-z0-9]+)"/i.exec(li)?.[1])
+    expect(keys.every(Boolean)).toBe(true)
+    expect(new Set(keys).size).toBe(keys.length)
+    const mainz = /<section[^>]*id="mainz"[\s\S]*?<\/section>/.exec(index)![0]
+    expect([...mainz.matchAll(/data-symbol="([a-z]+)"/g)].map((m) => m[1])).toEqual(['ipod', 'discord', 'wallet', 'tiktok', 'jufo'])
+  })
+
+  it('keeps what a row knows in the page, with a slot under the list to show it in', () => {
+    for (const id of ['mainz', 'darmstadt']) {
+      const section = new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?</section>`).exec(index)![0]
+      expect(section.match(/<span class="more">[^<]{20,90}<\/span><\/li>/g)?.length).toBeGreaterThan(1)
+      expect(section).toMatch(/<\/ul>\s*<p class="gloss" data-gloss aria-hidden="true" hidden><\/p>/)
+    }
+  })
+
+  it('does not name the video platform, or a follower count', () => {
+    expect(index).not.toMatch(/tiktok<|TikTok|followers/)
+  })
+
+  it('opens a shared circuit at the bottom, and a real #place where it is', () => {
+    const source = /var place = location\.hash && !(\/.+\/)\.test/.exec(index)![1]
+    const sigil = new RegExp(source.slice(1, -1))
+    expect(sigil.test('#12')).toBe(true)
+    expect(sigil.test('#03.41.07.99')).toBe(true)
+    expect(sigil.test('#now')).toBe(false)
+    expect(sigil.test('#1.2')).toBe(false)
+  })
+
+  it('lists the nine products in the order of the nodes', () => {
+    const symbols = [...index.matchAll(/<li data-symbol="([A-Za-z0-9]{2})"/g)].map((m) => m[1])
+    expect(symbols).toEqual(['Sb', 'Ar', 'A2', 'Md', 'Tr', 'Pb', 'Ba', 'Ks', 'Sv'])
+  })
+
+  it('has one h1, an h2 for every city, and reads from the sky at the top to now at the bottom', () => {
+    expect(index.match(/<h1\b/g)).toHaveLength(1)
+    for (const city of ['Berlin', 'Darmstadt', 'Mainz']) expect(index).toMatch(new RegExp(`<h2[^>]*>${city}</h2>`))
+    const sections = SCENES.map((id) => index.search(new RegExp(`<section[^>]*id="${id}"`)))
+    expect(sections.every((at) => at > 0)).toBe(true)
+    expect([...sections].sort((a, b) => a - b)).toEqual(sections)
+    expect(index.indexOf('<footer')).toBeGreaterThan(sections[4])
+  })
+
+  it('gives every scene one figure box after its text, as an image with a label', () => {
+    for (const id of SCENES) {
+      const section = new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?</section>`).exec(index)?.[0] ?? ''
+      const box = new RegExp(`<div class="fig" data-scene="${id}" role="img" aria-label="[^"]{12,}"><!-- scene:${id} --></div>`)
+      expect(section).toMatch(box)
+      expect(section.indexOf('class="text"')).toBeLessThan(section.indexOf('class="fig"'))
+    }
+  })
+
+  it('loads nothing from other servers', () => {
+    const sources = [
+      ...attributes(index, 'script', 'src'),
+      ...attributes(index, 'link', 'href').filter((href) => !href.startsWith(ORIGIN)),
+      ...attributes(index, 'img', 'src'),
+    ]
+    for (const source of sources) expect(source.startsWith('/')).toBe(true)
+  })
+
+  it('describes itself to search engines and link previews', () => {
+    expect(index).toContain(`<link rel="canonical" href="${ORIGIN}/" />`)
+    expect(index).toContain(`<meta property="og:image" content="${ORIGIN}/og.png" />`)
+    expect(index).toMatch(/<meta name="description" content="[^"]{40,160}"/)
+    const data = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(index)
+    const graph = JSON.parse(data![1])['@graph'] as { '@type': string; sameAs?: string[] }[]
+    const person = graph.find((node) => node['@type'] === 'Person')
+    expect(person?.sameAs).toEqual([
+      'https://github.com/duozokker',
+      'https://www.linkedin.com/in/leo-naderi/',
+      'https://x.com/nichtleoo',
+      'https://www.instagram.com/nicht.leo/',
+    ])
+  })
+
+  it('never publishes a phone number', () => {
+    expect(index.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, '')).not.toMatch(/\+49|\b0\d{3}[ /]?\d{5,}/)
+  })
+})
+
+describe('the stills in the page', () => {
+  const still = (text: string) => ({ cols: 4, rows: 2, w: 12, h: 12, text, labels: '<span class="lb">A</span>', veil: null })
+  const stills: SceneStill[] = SCENES.map((id) => ({
+    id,
+    cell: 3,
+    dark: id === 'sky',
+    height: { wide: 'max(100svh, 760px)', narrow: '120vw' },
+    wide: still('<@#>'),
+    narrow: still('..'),
+  }))
+
+  it('fill every box, escaped, with the heights in the head before any script', () => {
+    const html = injectScenes(index, stills)
+    MARKER.lastIndex = 0
+    expect(MARKER.test(html)).toBe(false)
+    expect(html).toContain('&lt;@#&gt;')
+    const style = html.indexOf('<style id="scene-boxes">')
+    expect(style).toBeGreaterThan(0)
+    expect(style).toBeLessThan(html.indexOf('</head>'))
+    expect(html).toContain('[data-scene="now"]{--h:max(100svh, 760px);--cell:3}')
+    expect(html).toMatch(/@media \(max-width: 699\.98px\)\{[^}]*\[data-scene="sky"\]\{--h:120vw\}/)
+  })
+
+  it('refuse a box without a scene', () => {
+    expect(() => injectScenes(index, stills.slice(1))).toThrow(/sky/)
+  })
+})
+
+describe('the files beside the page', () => {
+  it.each([
+    'favicon.ico',
+    'favicon.svg',
+    'apple-touch-icon.png',
+    'og.png',
+    'robots.txt',
+    'sitemap.xml',
+    'site.webmanifest',
+    'cv.txt',
+    'llms.txt',
+    'fonts/jetbrains-mono-latin.woff2',
+  ])('public/%s exists', (file) => {
+    expect(existsSync(resolve(root, 'public', file))).toBe(true)
+  })
+
+  it('names the same address everywhere', () => {
+    expect(read('public/robots.txt')).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`)
+    expect(read('public/sitemap.xml')).toContain(`<loc>${ORIGIN}/</loc>`)
+    expect(read('public/llms.txt')).toContain(`${ORIGIN}/cv.txt`)
+  })
+
+  it('has a manifest whose icons exist', () => {
+    const manifest = JSON.parse(read('public/site.webmanifest')) as { icons: { src: string }[] }
+    expect(manifest.icons.length).toBeGreaterThan(0)
+    for (const icon of manifest.icons) expect(existsSync(resolve(root, 'public', `.${icon.src}`))).toBe(true)
+  })
+
+  it('keeps the plain-text CV within 72 columns', () => {
+    for (const line of read('public/cv.txt').split('\n')) expect(line.length).toBeLessThanOrEqual(72)
+  })
+
+  it('keeps the imprint and the 404 page out of search results', () => {
+    expect(read('impressum/index.html')).toContain('<meta name="robots" content="noindex" />')
+    expect(read('404.html')).toContain('<meta name="robots" content="noindex" />')
+  })
+})

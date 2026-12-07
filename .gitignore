@@ -31,3 +31,5 @@ output/
 !.env.example
 leonaderi-world-export/
 .gstack/
+
+/tools/ascii/node_modules/

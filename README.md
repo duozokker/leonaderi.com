@@ -1,94 +1,74 @@
-# Leonaderi Interactive Portfolio World
+# leonaderi.com
 
-Playable retro portfolio world built with Vite, TypeScript, and Kaboom.
+Leo Naderi's personal site: one tall sheet, read from the bottom up. Now at the bottom, then Berlin, Darmstadt,
+Mainz, and the night sky at the top. The sheet is one engraving in high-resolution tonal ASCII; every character is
+real text you can select and copy.
 
-Live site: [leonaderi.com](https://leonaderi.com/)
+Static site: Vite and plain TypeScript, no framework, no runtime dependencies. Hosted on Vercel.
 
-## What This Repo Contains
-
-This project is a single-page pixel-world portfolio. Visitors move through a small town, interact with buildings and NPCs, and open external profile or business links through in-world dialogs.
-
-The runtime source of truth is intentionally small:
-
-- `index.html` wires the HUD, onboarding, dialog shell, and SEO metadata.
-- `src/main.ts` contains the Kaboom runtime, interactions, movement, UI wiring, and language toggle logic.
-- `src/game/world/mapData.ts` contains map geometry, object placement, and NPC spawn data.
-- `src/content/glossary.ts` contains POI metadata, labels, links, and dialog content backing the world.
-- `src/content/types.ts` defines the content model.
-- `src/style.css` contains all HUD/dialog/mobile-control styling.
-- `public/assets/**` contains sprites, map composites, and profile imagery.
-
-## Quick Start
-
-```bash
-npm install
-npm run dev
+```sh
+npm ci
+npm run dev       # local server
+npm run verify    # lint, tests, production build (what CI runs)
 ```
 
-Open the local Vite URL and use `WASD`, arrow keys, or the mobile controls.
+## Other hours
 
-## Verification
+The sheet follows the real sun over Berlin: by night it turns dark and the pointer becomes a lamp. Two query
+parameters show other hours:
 
-```bash
-npm run verify
-```
+| Query | What |
+|---|---|
+| `?at=2026-06-21T12:00` | That moment, in Berlin time (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS]`). The clock runs on from there. |
+| `?fast=2` | Hours per second: `2` runs a whole day in twelve seconds. Combine with `?at` to start at a given hour. |
 
-That command runs:
+For example `/?at=2026-12-07T15:30&fast=1` shows a December sunset in about a minute.
 
-- `npm run lint`
-- `npm test`
-- `npm run build`
+## How it is put together
 
-To preview the production build locally:
+| Path | What |
+|---|---|
+| `index.html` | The whole page. Source order is visual order: sky first, now last. Each section holds its text and a figure box (`data-scene`). A small inline script starts a fresh visit at the bottom. |
+| `src/ascii/types.ts` | The contract between the renderer and the drawings: `Scene`, `Env`, `Label`. |
+| `src/ascii/convert.ts` | Tone to characters: two samples per cell, the ramp ` .:-=+*#%@`, top-heavy and bottom-heavy marks. |
+| `src/ascii/render.ts` | Draws a scene (and its shadow from the sun) into its tone canvas and turns it into rows. Runs in the page and at build time. |
+| `src/ascii/stage.ts` | The renderer in the page: one `<pre>` per scene, labels over it, a veil canvas over both (greys, and the lamp at night). Draws a scene only while it is on screen: once a second, at the scene's `fps`, at 30 fps while water moves, after input. |
+| `src/ascii/waves.ts` | The water over the whole figure: the pointer sends slow waves that bend the drawing and settle again. |
+| `src/ascii/labels.ts` | Labels as real text: spans, and SVG text on circles. |
+| `src/ascii/length.ts` | Evaluates a scene's CSS height (`max(100svh, 760px)`) for the build-time still. |
+| `src/sun.ts`, `src/clock.ts` | The sun over Berlin, and the moment shown (`?at`, `?fast`). |
+| `src/motion.ts` | Whether things may move: `prefers-reduced-motion` and the "motion" switch. |
+| `src/figure/` | The drawings: one `Scene` per section. |
+| `src/sound/` | A few quiet sounds, nothing before the first click. Made with [earshot](https://github.com/Leonxlnx/earshot). |
+| `build/stills.ts` | Draws a still of every scene with `@napi-rs/canvas` (Node runs the same TypeScript). |
+| `build/scenes-plugin.ts` | Writes the stills (wide and narrow) and the box heights into the HTML, so the page shows the figure without JavaScript and nothing shifts when the script takes over. |
+| `tools/ascii/`, `tools/meta/` | Conversion and review tools, the icon set and the link preview image. |
+| `public/` | Font, plates, sounds, icons, `cv.txt`, `llms.txt`, `robots.txt`, `sitemap.xml`. |
 
-```bash
-npm run preview
-```
+`src/sky.ts`, `src/sky-field.ts`, `src/sky.css` and `build/{sky-words,sky-markup,dusk}.ts` are the earlier sky
+(the galaxy of words). Nothing imports them; `src/sky.ts` is left out of the type check and the linter until the
+`sky` scene has taken the galaxy over.
 
-## Content Editing
+## How the characters are set
 
-Use these files when updating the world without changing engine behavior:
+A cell is 3 by 6 CSS pixels (480 columns at 1440px). Browsers enforce minimum font sizes and round small glyph
+advances, so the `<pre>` is set at 10px on a 12px line and scaled down with a CSS transform; the script measures the
+real advance of the font and scales by `cell / advance`, so columns land exactly on the canvas grid at any device
+pixel ratio. While the visitor's selection reaches into a scene, its characters stand still.
 
-- `src/content/glossary.ts` for POI copy, labels, actions, and metadata.
-- `src/game/world/mapData.ts` for building placement, NPC coordinates, and collision/map constants.
-- `public/assets/game/**` for sprites and map object imagery.
-- `public/assets/pictures/**` for HUD, dialog, and social preview images.
+## Rules the site keeps
 
-## Deployment
+- The figure uses only the 95 printable ASCII characters (enforced after every `rewrite`).
+- Text never animates. Under `prefers-reduced-motion` or with motion off, everything is a still that changes only
+  when the visitor acts.
+- Nothing is loaded from other servers. No cookies, no analytics.
+- Every height is in the HTML before any script or font: the page starts at the bottom, so nothing may shift.
+- It works without JavaScript and prints as a one-page CV.
 
-The app is deployment-ready as a static SPA.
+## Changing things
 
-- Vercel is configured through [`vercel.json`](/Users/schayan/Dev/leonaderi.com/vercel.json).
-- Production output is written to `dist/`.
-- SPA routing is handled by rewriting unknown routes back to `index.html`.
-- `vite.config.ts` also supports GitHub Pages-style subpath builds in CI by adjusting `base` from `GITHUB_REPOSITORY`.
+- Facts and links: edit `index.html`, then `public/cv.txt` and `public/llms.txt`. New outbound links must be added
+  to the list in `tests/site.test.ts`.
+- A drawing: edit its scene in `src/figure/`. Its height lives in the scene; the build writes it into the page.
 
-Typical host settings:
-
-- Build command: `npm run build`
-- Output directory: `dist`
-- Node version: current active LTS is recommended
-
-## Environment Variables
-
-No environment variables are required for the current public build.
-
-The checked-in [`/.env.example`](/Users/schayan/Dev/leonaderi.com/.env.example) is intentionally minimal to make that explicit.
-
-## Use This As A Template
-
-If you want to build a similar playable portfolio world:
-
-1. Replace the profile images in `public/assets/pictures/`.
-2. Swap map sprites and buildings in `public/assets/game/`.
-3. Update POIs, links, labels, and dialogs in `src/content/glossary.ts`.
-4. Adjust world placement and NPC positions in `src/game/world/mapData.ts`.
-5. Run `npm run verify` before deploying.
-
-The current structure is intentionally simple so an LLM or another contributor can modify content and layout without needing to rewrite the engine.
-
-## Release Notes For Contributors
-
-- Keep changes minimal and preserve current movement, collision, and dialog behavior unless a change is explicitly intended.
-- Prefer updating content data and assets over adding more hardcoded runtime branches.
-- If you add new runtime-loaded assets, update the tests in `tests/` so broken asset paths are caught before deployment.
+The font is JetBrains Mono (SIL Open Font License, `public/fonts/OFL.txt`).

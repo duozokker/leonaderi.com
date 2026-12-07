@@ -1,0 +1,105 @@
+LEO NADERI
+
+Co-founder of Artesiana and Sachbearbeiter.io.
+Berlin, Germany. From Mainz, studied in Darmstadt.
+
+Updated 2026-12-07
+https://www.leonaderi.com
+
+
+PRODUCTS
+
+Sachbearbeiter.io  https://sachbearbeiter.io
+                   An AI employee for German tax firms.
+Artesiana          https://www.artesiana.de
+                   Agents for document-heavy work. Four million
+                   documents so far.
+Agent2             https://www.getagent2.dev
+                   Open-source runtime for production agents.
+Meditor24          https://www.meditor24.de
+                   Reads a medical practice's billing before it is
+                   filed.
+Trawl              https://trawlmcp.com
+                   Lets agents read the social web.
+PraxisBridge       https://www.praxisbridge.de
+                   One interface to German practice software.
+Bridge Anything    https://github.com/Artesiana/bridge-anything
+                   Builds an API for software that has none.
+Kontaktscanner     https://www.kontaktscanner.de
+                   Finds business contacts.
+Skill Viewer       https://github.com/duozokker/skill-viewer
+                   Shows what your agent sees.
+
+
+EXPERIENCE
+
+2026-       Sachbearbeiter.io, co-founder
+            I lead product and engineering. The AI employee works in
+            the inbox, the document management system and DATEV. It
+            finds missing receipts, books invoices with a written
+            rationale, reconciles bank statements and drafts client
+            requests. Nothing leaves the firm without human approval.
+            Each firm runs on its own server in Germany.
+
+2025-       Artesiana, co-founder
+            I lead product, architecture and engineering. AI systems
+            for document-heavy work, built and operated, including
+            hosting and monitoring. More than four million documents
+            have passed through them; the first system handled two
+            million in its first month. Also Agent2 and Kontaktscanner.
+
+2019-2025   ERS International, IT specialist, Mainz
+            Websites, servers, NAS systems, VPNs, firewalls, domains
+            and the internal network.
+
+2021-2024   Freelance web developer
+            Websites for clients, with hosting, DNS and operations.
+
+2023-2024   Heraeus, intern, Hanau
+            An AI application, built in an agile team.
+
+2023-2024   Ahlberg Engineering, working student, Berlin
+            Automated engineering workflows, simulations in Scilab.
+
+2023        TU Darmstadt, tutor
+            Algorithms and data structures, under Prof. Dr. Marc
+            Fischlin.
+
+
+EDUCATION
+
+2025-       TU Berlin, M.Sc. Information Systems Management
+2025        TU Darmstadt, first semester of the master's programme
+2021-2024   TU Darmstadt, B.Sc. Information Systems Management
+2025        FlashGen, the bachelor's thesis: flashcards made by AI.
+            Graded 1.0, the top mark. Open source. Two thousand
+            people used it at once in its first two days.
+            https://github.com/duozokker/Thesis-FlashGen
+
+
+AWARDS
+
+2021    Jugend forscht, Germany's national science competition for
+        young people: an award for a blockchain written at school.
+        https://github.com/duozokker/blockchain-facharbeit
+
+
+EARLIER
+
+At 9    Jailbroke an iPod. Then whole days on Cydia, writing tweaks.
+At 13   A Discord community: hundreds of members and a Patreon.
+        Where I learned to program.
+2019    DiscordWallet, a Bitcoin wallet bot for Discord. Thousands
+        used it.
+        https://github.com/duozokker/DiscordWallet
+2020    Short videos. 15 million views a month, for months.
+        Sponsors paid.
+
+
+CONTACT
+
+leoschayan@gmail.com
+https://github.com/duozokker
+https://www.linkedin.com/in/leo-naderi/
+https://x.com/nichtleoo
+https://www.instagram.com/nicht.leo/
