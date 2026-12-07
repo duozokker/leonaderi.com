@@ -533,10 +533,11 @@ button:focus-visible {
   .text:has(.open) > [data-gloss] {
     position: sticky;
     z-index: 1;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
     background: var(--paper);
-    /* paper round it, thinning upwards: the rows pass under it without a cut */
-    box-shadow: 0 0 0 10px var(--paper), 0 -18px 12px 6px var(--paper);
+    /* A little paper above it, with a soft edge, and paper down to the window's foot. No more than that: at its
+       own place the tablet's lower rule stands ten pixels above it and the picture ten below. */
+    box-shadow: 0 -1px 4px 5px var(--paper), 0 8px 0 0 var(--paper);
   }
 
   /* The bottom of the sheet: the great circle first, the name under it. */

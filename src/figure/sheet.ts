@@ -47,7 +47,7 @@ export const STRIP = {
   pad: 18,
   /** Under the tablet: paper, then the lines kept for a second line (STRIP_SLOT), then paper, then the picture. */
   after: 10,
-  gap: 6,
+  gap: 10,
   /** The trunk under the picture. */
   tail: 40,
   /** The length of a way: a little less than a window, so an arm or the next city is nearly always in sight. */
