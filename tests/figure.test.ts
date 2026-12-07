@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { injectScenes, pieces } from '../build/scenes-plugin.ts'
+import { injectScenes, pieces, unrounded } from '../build/scenes-plugin.ts'
 import type { SceneStill, Still } from '../build/stills.ts'
 import { cssLength, type Viewport } from '../src/ascii/length.ts'
 import { cellOf, drawTone, gridOf, toRows, type Surface } from '../src/ascii/render.ts'
@@ -28,10 +28,9 @@ import {
   toothedRing,
 } from '../src/figure/index.ts'
 import { resetMark, resetRing, useCircuit } from '../src/figure/now.ts'
-import { COLUMN, PLAQUE, plaqueRect, sheet } from '../src/figure/sheet.ts'
+import { COLUMN, PLAQUE, STRIP, STRIP_ROWS, STRIP_SLOT, pictureTop, plaqueRect, sheet, stripType, tabletRect } from '../src/figure/sheet.ts'
 import { moonPhase, resetSky } from '../src/figure/sky.ts'
 import { SKY_WORDS } from '../src/figure/words.ts'
-import { frameText } from '../src/gloss.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const WIDE: Viewport = { w: 1440, h: 900 }
@@ -102,6 +101,24 @@ const WAYS = ['way-mainz', 'way-darmstadt', 'way-berlin', 'way-now']
 const isWay = (id: string): boolean => WAYS.includes(id)
 const inkOf = (rows: readonly string[]): number => rows.join('').replace(/ /g, '').length
 
+/**
+ * The characters of a frame `cols` wide and `rows` high: what the figure's tablet comes out as (drawTablet in
+ * src/figure/cities.ts), a bold rule with a step at each corner and a fine rule inside it.
+ */
+function frameText(cols: number, rows: number): string {
+  const grid = Array.from({ length: rows }, () => Array<string>(cols).fill(' '))
+  const cells = (c: number, r: number, across: number, down: number, ch: string): void => {
+    for (let y = r; y < r + down; y++) for (let x = c; x < c + across; x++) if (grid[y]?.[x] !== undefined) grid[y][x] = ch
+  }
+  for (const r of [0, rows - 1]) cells(4, r, cols - 8, 1, '@')
+  for (const c of [0, cols - 2]) cells(c, 2, 2, rows - 4, '@')
+  for (const r of [1, rows - 2]) for (const c of [2, cols - 4]) cells(c, r, 2, 1, '@')
+  for (const r of [1, rows - 2]) cells(6, r, cols - 12, 1, '-')
+  for (const c of [3, cols - 4]) cells(c, 3, 1, rows - 6, ':')
+  for (const r of [2, rows - 3]) for (const c of [4, cols - 6]) cells(c, r, 2, 1, '-')
+  return grid.map((line) => line.join('')).join('\n')
+}
+
 describe('the nine scenes', () => {
   it('come in the order of the page, top first: the night, then a long way before every place', () => {
     expect(scenes.map((s) => s.id)).toEqual(['sky', 'way-mainz', 'mainz', 'way-darmstadt', 'darmstadt', 'way-berlin', 'berlin', 'way-now', 'now'])
@@ -124,7 +141,11 @@ describe('the nine scenes', () => {
     for (const id of WAYS) {
       expect(cssLength(sceneOf(id).height.wide, WIDE)).toBe(WAY_HEIGHT)
       expect(WAY_HEIGHT).toBeGreaterThan(900 * 2)
-      expect(cssLength(sceneOf(id).height.narrow, NARROW)).toBeGreaterThan(NARROW.h)
+      // on a phone a way is a little less than a window, so an arm or the next city is nearly always in sight
+      const narrow = cssLength(sceneOf(id).height.narrow, NARROW)
+      expect(narrow).toBe(STRIP.way)
+      expect(narrow).toBeGreaterThan(NARROW.h * 0.75)
+      expect(narrow).toBeLessThan(NARROW.h)
     }
     for (const id of ['mainz', 'darmstadt', 'berlin'] as const) expect(cssLength(sceneOf(id).height.wide, WIDE)).toBe(CITY_HEIGHT[id])
     // the bottom block is one window
@@ -171,7 +192,8 @@ describe('drawing', () => {
         const inked = inkOf(first) / (cols * rows)
         expect(inked, scene.id).toBeGreaterThan(isWay(scene.id) ? 0.002 : 0.01)
         // (the most is the Körnerpark on a phone: the house's light facade fills the width of the window)
-        expect(inked, scene.id).toBeLessThan(isWay(scene.id) ? 0.12 : 0.5)
+        // (and of the ways the first on a phone: the crown's rays take the upper part of a short way)
+        expect(inked, scene.id).toBeLessThan(isWay(scene.id) ? 0.16 : 0.5)
       })
     })
   }
@@ -1046,5 +1068,152 @@ describe('the stills in the page', () => {
     expect(html).toContain('<div class="fig" data-scene="way-b"><pre')
     expect(html).toContain('[data-scene="way-b"]{--h:900px;--cell:3}')
     expect(html).not.toContain('<!-- scene:')
+  })
+})
+
+describe('the strip: the sheet on a phone', () => {
+  const PHONES = [320, 360, 375, 390, 412, 430, 460]
+  const CITIES = ['mainz', 'darmstadt', 'berlin'] as const
+  const page = readFileSync(resolve(root, 'index.html'), 'utf8')
+  const style = readFileSync(resolve(root, 'src/style.css'), 'utf8')
+  const block = style.slice(style.indexOf('@media (max-width: 699.98px)'))
+  const plain = (html: string): string => html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
+  /** The lines `text` breaks into in a column `columns` characters wide: at spaces and after hyphens, like a browser. */
+  const lines = (text: string, columns: number): number => {
+    let count = 1
+    let used = 0
+    for (const word of text.split(' ')) {
+      word.split(/(?<=-)/).forEach((part, i) => {
+        const space = i === 0 && used > 0 ? 1 : 0
+        if (used > 0 && used + space + part.length > columns) {
+          count++
+          used = part.length
+        } else used += space + part.length
+      })
+    }
+    return count
+  }
+  const rowsOf = (id: string): { when: string; text: string; more: string }[] => {
+    const from = page.indexOf(`id="${id}"`)
+    const section = page.slice(from, page.indexOf('</section>', from))
+    return [...section.matchAll(/<span class="when">(.*?)<\/span><span>(.*?)<\/span><span class="more">(.*?)<\/span><\/li>/g)].map((m) => ({ when: plain(m[1]), text: plain(m[2]), more: plain(m[3]) }))
+  }
+
+  it('counts each city\'s rows as the page breaks them on its tablet, and keeps room for the longest second line', () => {
+    // a tablet holds 38 characters and a half; the year takes ten and one stays free
+    const column = STRIP.columns - 11
+    for (const id of CITIES) {
+      const rows = rowsOf(id)
+      expect(rows.length, id).toBe(STRIP_ROWS[id].rows)
+      expect(rows.every((row) => row.when.length <= 10), id).toBe(true)
+      expect(rows.reduce((n, row) => n + lines(row.text, column), 0), id).toBe(STRIP_ROWS[id].lines)
+      expect(Math.max(...rows.map((row) => lines(row.more, STRIP.columns))), id).toBe(STRIP_SLOT[id])
+    }
+  })
+
+  it('sets the page\'s type by the strip\'s numbers, so every phone breaks the lines at the same words', () => {
+    const edge = STRIP.margin + STRIP.inset
+    expect(block).toContain(`--strip: min(100vw, ${STRIP.max}px);`)
+    expect(block).toContain(`--type: calc((var(--strip) - ${2 * edge}px) / ${Number(((STRIP.columns + 0.5) * 0.6).toFixed(4))});`)
+    expect(block).toContain(`--row: calc(var(--type) * ${STRIP.leading});`)
+    expect(block).toContain(`--edge: ${edge}px;`)
+    expect(block).toContain('text-rendering: geometricPrecision;')
+    // the rows begin under the tablet's upper rule, and the second line stands under its lower one
+    expect(block).toMatch(new RegExp(`\\.js \\.scene:has\\(> \\.text > \\.rows\\) > \\.text \\{[^}]*top: ${STRIP.tablet + STRIP.pad}px;`))
+    const plaque = /\n {2}\.plaque \{([^}]*)\}/.exec(block)?.[1] ?? ''
+    expect(plaque).toContain(`margin-top: ${STRIP.pad + STRIP.after}px;`)
+    expect(plaque).toContain(`height: calc(var(--row) * ${STRIP_SLOT.mainz});`)
+    expect(STRIP_SLOT.darmstadt).toBe(STRIP_SLOT.mainz)
+    expect(block).toMatch(new RegExp(`#berlin \\.plaque \\{\\s*height: calc\\(var\\(--row\\) \\* ${STRIP_SLOT.berlin}\\);`))
+    // 14.4 pixels on the phone most have; legible down to 360, and only the smallest falls under 13
+    expect(stripType(390).size).toBeCloseTo((390 - 2 * edge) / 23.1, 6)
+    expect(stripType(360).size).toBeGreaterThan(13)
+    expect(stripType(320).size).toBeGreaterThan(11)
+    expect(stripType(700).size).toBe(stripType(STRIP.max).size)
+  })
+
+  it('is one composition at every width: seal, tablet, the lines for a second line, the picture, all inside the strip', () => {
+    for (const w of PHONES) {
+      const view = { w, h: 844 }
+      for (const id of CITIES) {
+        const env = envOf(id, view, true)
+        const tablet = sheet(id, env).tablet as { x: number; y: number; w: number; h: number }
+        expect(tablet, id).toEqual(tabletRect(id, w))
+        expect(tablet.x).toBe(STRIP.margin)
+        expect(tablet.x + tablet.w).toBe(w - STRIP.margin)
+        const { line } = stripType(w)
+        const top = pictureTop(id, w)
+        expect(top - (tablet.y + tablet.h)).toBeCloseTo(STRIP.after + STRIP_SLOT[id] * line + STRIP.gap, 6)
+        expect(top).toBeLessThan(env.h - STRIP.tail)
+
+        const rows = render(sceneOf(id), env)
+        const cols = rows[0].length
+        const blank = (r0: number, r1: number, c0: number, c1: number): boolean => rows.slice(r0, r1).every((row) => row.slice(c0, c1).trim() === '')
+        const first = Math.round(tablet.y / 6)
+        const last = first + Math.round(tablet.h / 6) - 1
+        const left = Math.round(tablet.x / 3)
+        const right = left + Math.round(tablet.w / 3) - 1
+        // a fine rule above and below, a mark at each corner
+        for (const r of [first, last]) expect(rows[r].slice(left, right + 1).replace(/ /g, '').length, `${id} ${w}`).toBeGreaterThan((right - left) * 0.9)
+        expect(rows[first].slice(left + 3, right - 2), `${id} ${w}`).not.toMatch(/[@#%W]/)
+        // paper where the page writes the rows, and the trunk does not run through it
+        expect(blank(first + 1, last, left + 1, right), `${id} ${w} tablet`).toBe(true)
+        // paper for the second line
+        expect(blank(last + 1, Math.floor((top - STRIP.gap) / 6), 0, cols), `${id} ${w} slot`).toBe(true)
+        // nothing runs out of the strip
+        expect(blank(0, rows.length, 0, 2), `${id} ${w} left`).toBe(true)
+        expect(blank(0, rows.length, cols - 2, cols), `${id} ${w} right`).toBe(true)
+        // the trunk comes down to the tablet, and goes on under the picture
+        const axis = Math.round(w / 2 / 3)
+        expect(blank(first - 3, first, axis - 4, axis + 4), `${id} ${w} trunk above`).toBe(false)
+        expect(blank(rows.length - 4, rows.length, axis - 4, axis + 4), `${id} ${w} trunk below`).toBe(false)
+        // and the picture is there
+        expect(inkOf(rows.slice(Math.floor(top / 6))), `${id} ${w} picture`).toBeGreaterThan(cols * 8)
+      }
+    }
+  })
+
+  it('ends every arm on the paper, well inside the strip', () => {
+    const clear = Math.floor(STRIP.clear / 3) - 2
+    for (const w of PHONES) {
+      // (the first way carries the crown, whose rays leave the sheet on purpose)
+      for (const id of [...CITIES, 'way-darmstadt', 'way-berlin', 'way-now']) {
+        const rows = render(sceneOf(id), envOf(id, { w, h: 844 }, true))
+        const upper = isWay(id) ? rows.length : Math.floor(STRIP.tablet / 6)
+        const edges = rows.slice(0, upper).map((row) => row.slice(0, clear) + row.slice(row.length - clear))
+        // (in the last way the top of the great circle may reach the edge: it is cut by nothing, it is the rim)
+        expect(edges.slice(0, id === 'way-now' ? Math.floor(rows.length * 0.8) : upper).every((edge) => edge.trim() === ''), `${id} ${w}`).toBe(true)
+      }
+    }
+  })
+
+  it('sets the sky in level rows of whole words, without the rocket, and ends it on a whole row', () => {
+    const tokens = new Set(SKY_WORDS.flatMap((word) => word.split(' ')))
+    const scene = sceneOf('sky')
+    for (const view of [{ w: 390, h: 844 }, { w: 320, h: 568 }, { w: 430, h: 932 }]) {
+      const height = cssLength(scene.height.narrow, view)
+      expect(height % 10, `${view.h}`).toBe(0)
+      expect(height).toBeGreaterThan(view.h * 0.86 - 10)
+      const env = envOf('sky', view, true)
+      const rows = render(scene, env)
+      // above the crown's burst: words, the thread on the axis, stars
+      const upper = rows.slice(0, Math.floor(rows.length * 0.55))
+      const runs = upper.flatMap((row) => row.match(/\S+/g) ?? []).filter((run) => run.length > 1 && /[A-Za-z0-9]/.test(run))
+      expect(runs.length, `${view.w}`).toBeGreaterThan(30)
+      expect(runs.filter((run) => !tokens.has(run)), `${view.w}`).toEqual([])
+      // the same with and without the rocket's plate: it does not stand here
+      expect(render(scene, { ...env, plates: {} })).toEqual(rows)
+    }
+    // (on wide windows the words stay on their rings)
+    expect(unrounded(scene.height.wide)).toBeNull()
+  })
+
+  it('gives browsers without round() the sky\'s height unrounded', () => {
+    const still: Still = { cols: 2, rows: 1, w: 6, h: 6, text: '##', labels: '', veil: null }
+    const scene: SceneStill = { id: 'sky', cell: 5, dark: true, height: { wide: '900px', narrow: sceneOf('sky').height.narrow }, wide: still, narrow: still }
+    const html = injectScenes('<html><head></head><body><div data-scene="sky"><!-- scene:sky --></div></body></html>', [scene])
+    const plain = unrounded(scene.height.narrow) as string
+    expect(plain).toBe('max(86svh, 560px)')
+    expect(html).toContain(`@media (max-width: 699.98px){[data-scene="sky"]{--h:${plain}}@supports (height: round(down, 1px, 1px)){[data-scene="sky"]{--h:${scene.height.narrow}}}}`)
   })
 })

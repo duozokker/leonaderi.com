@@ -273,29 +273,6 @@ button:focus-visible {
   display: none;
 }
 
-/* the frame the page sets itself, where the figure cannot (phones) */
-.plaque .frame {
-  display: none;
-  position: absolute;
-  left: 0;
-  top: 0;
-  margin: 0;
-  font: 400 10px / 12px 'JetBrains Mono', 'JetBrains Mono Fallback', monospace;
-  font-kerning: none;
-  letter-spacing: 0;
-  white-space: pre;
-  font-synthesis: none;
-  text-rendering: optimizeSpeed;
-  transform-origin: 0 0;
-  transform: scale(0.5);
-  /* its own layer, like the figure: grey antialiasing */
-  will-change: transform;
-  color: var(--ink);
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
 /* three lines are kept free, so the sheet does not move when one is written */
 .gloss {
   min-height: calc(var(--row) * 3);
@@ -474,11 +451,29 @@ button:focus-visible {
   display: none;
 }
 
-/* Phones: the text comes first, the figure follows at full width. */
+/* Phones: one strip. The trunk runs down its middle and everything hangs on it, one thing under the other.
+   The type is set by the strip's width, 38 characters and a half across a tablet, so every phone breaks every line at
+   the same word and the figure can draw the tablets the words stand on (STRIP in src/figure/sheet.ts has the
+   same numbers). */
 
 @media (max-width: 699.98px) {
   :root {
-    --edge: 16px;
+    --strip: min(100vw, 460px);
+    --type: calc((var(--strip) - 58px) / 23.1);
+    --row: calc(var(--type) * 1.6);
+    /* where the words on a tablet begin: all the text of the strip stands on this line */
+    --edge: 29px;
+  }
+
+  body {
+    font-size: var(--type);
+    /* glyphs keep their true advance at this odd size, so 38 of them fill a tablet on every system */
+    text-rendering: geometricPrecision;
+  }
+
+  .shell {
+    max-width: 460px;
+    margin-inline: auto;
   }
 
   .text,
@@ -486,27 +481,89 @@ button:focus-visible {
   .now > .text {
     position: static;
     width: auto;
-    max-width: 40ch;
+    max-width: none;
     padding: calc(var(--row) * 3) var(--edge) var(--row);
   }
 
-  /* the tablet stands under the list, in the flow; its room is kept from the start, so nothing moves */
+  /* A city: its rows are written on the tablet the figure draws under the seal. The seal carries the name.
+     (Without scripts every second line stands under its row and the rows do not fit a tablet: then the text
+     stays in the order of the page, over the figure.) */
+  .js .scene:has(> .text > .rows) > .text {
+    position: absolute;
+    top: 204px;
+    left: var(--edge);
+    right: var(--edge);
+    padding: 0;
+  }
+
+  .js .text > h2:has(+ .rows) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .js .text > .rows {
+    margin-top: 0;
+  }
+
+  /* a row is asked with a tap: two quick ones on the list do not zoom the page */
+  .rows > li,
+  .works > li {
+    touch-action: manipulation;
+  }
+
+  /* Under the tablet, before the picture: the lines kept for the second line of the row last asked, as many as
+     the city's longest needs (STRIP_SLOT in src/figure/sheet.ts). Paper: at rest it is the space between the two. */
   .plaque {
-    position: relative;
-    left: auto;
-    bottom: auto;
-    /* a line more than on a wide window: a narrow phone breaks the longest of them into four */
-    height: 138px;
-    margin-top: var(--row);
+    position: static;
+    height: calc(var(--row) * 3);
+    margin-top: 28px;
+    padding: 0;
   }
 
-  .plaque.asked .frame {
-    display: block;
+  #berlin .plaque {
+    height: calc(var(--row) * 2);
   }
 
-  /* on a phone the longest line of a product breaks into four: room for it, so the sheet does not move */
-  .gloss {
-    min-height: calc(var(--row) * 4);
+  /* While a row is asked its second line is never out of sight: if its place is below the window, it waits at
+     the window's foot, on paper, until its place comes up. */
+  .text:has(.open) > [data-gloss] {
+    position: sticky;
+    z-index: 1;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    background: var(--paper);
+    /* paper round it, thinning upwards: the rows pass under it without a cut */
+    box-shadow: 0 0 0 10px var(--paper), 0 -18px 12px 6px var(--paper);
+  }
+
+  /* The bottom of the sheet: the great circle first, the name under it. */
+  .now {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .now > .fig {
+    order: -1;
+  }
+
+  .now > .text {
+    padding-top: var(--row);
+  }
+
+  .now > .text > * + * {
+    margin-top: calc(var(--row) * 2 / 3);
+  }
+
+  .under {
+    padding-inline: 16px;
+  }
+
+  .under ul {
+    justify-content: center;
+    gap: 0 2ch;
   }
 
   .still.wide {

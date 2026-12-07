@@ -78,13 +78,24 @@ export function sceneMarkup(stills: readonly SceneStill[]): { boxes: Map<string,
   const boxes = new Map<string, string>()
   let wide = ''
   let narrow = ''
+  // Heights that ask for round(): browsers without it get the length unrounded, the others the rounded one.
+  let rounded = ''
   for (const s of stills) {
     const compact = s.compact ? still(s.compact, s.cell, 'compact', s.dark) : ''
     boxes.set(s.id, still(s.wide, s.cell, 'wide', s.dark) + still(s.narrow, s.cell, 'narrow', s.dark) + compact)
     wide += `[data-scene="${s.id}"]{--h:${s.height.wide};--cell:${s.cell}}`
-    narrow += `[data-scene="${s.id}"]{--h:${s.height.narrow}}`
+    const plain = unrounded(s.height.narrow)
+    narrow += `[data-scene="${s.id}"]{--h:${plain ?? s.height.narrow}}`
+    if (plain) rounded += `[data-scene="${s.id}"]{--h:${s.height.narrow}}`
   }
-  return { boxes, style: `<style id="scene-boxes">${wide}@media (max-width: ${NARROW_BELOW - 0.02}px){${narrow}}</style>` }
+  const snapped = rounded ? `@supports (height: round(down, 1px, 1px)){${rounded}}` : ''
+  return { boxes, style: `<style id="scene-boxes">${wide}@media (max-width: ${NARROW_BELOW - 0.02}px){${narrow}${snapped}}</style>` }
+}
+
+/** For a height of the form `round(down, <length>, <step>)`: the length alone. */
+export function unrounded(height: string): string | null {
+  const m = /^round\(\s*down\s*,(.+),[^,()]+\)$/s.exec(height.trim())
+  return m ? m[1].trim() : null
 }
 
 const marker = (id: string): RegExp => new RegExp(`<!--\\s*scene:${id}\\s*-->`)

@@ -23,28 +23,106 @@ export const ORDER: readonly SceneId[] = ['sky', 'way-mainz', 'mainz', 'way-darm
 export const CITY_HEIGHT = { mainz: 1160, darmstadt: 1890, berlin: 1630 } as const
 export const WAY_HEIGHT = 2800
 
-/** Heights on narrow windows as `width * a + b`, written out as CSS below. */
-const NARROW_HEIGHT: Record<Exclude<SceneId, 'sky'>, readonly [number, number]> = {
-  'way-mainz': [0, 1400],
-  mainz: [0.82, 330],
-  'way-darmstadt': [0, 1400],
-  darmstadt: [0.71, 320],
-  'way-berlin': [0, 1400],
-  berlin: [0.82, 270],
-  'way-now': [0, 1400],
-  now: [1.06, 70],
-}
-
-const narrowCss = ([a, b]: readonly [number, number]): string => (a === 0 ? `${b}px` : `calc(${Math.round(a * 100)}vw + ${b}px)`)
-
 const isWay = (id: SceneId): id is WayId => id.startsWith('way-')
 const isCity = (id: SceneId): id is CityId => id === 'mainz' || id === 'darmstadt' || id === 'berlin'
+
+/**
+ * The phone sheet is one strip: the trunk down its middle and everything hung on it, one thing under the
+ * other. A city is a seal, then a tablet with the city's rows written on it, then the lines kept for the second
+ * line of the row last asked, then its picture. All of it is measured in the strip's width, so the composition
+ * is the same on every phone; the page sets its type by the same numbers (style.css, the block for phones).
+ */
+export const STRIP = {
+  /** The strip stops growing here; a wider window shows it in its middle. */
+  max: 460,
+  /** A tablet stands this far in from the edges of the strip, and its words this far in from its own edge. */
+  margin: 9,
+  inset: 20,
+  /** Characters of the page's type across a tablet, and the height of a line in sizes of that type. */
+  columns: 38,
+  leading: 1.6,
+  /** In a city: the middle of the seal, the top of the tablet, the tablet's padding above and below its words. */
+  seal: 96,
+  tablet: 186,
+  pad: 18,
+  /** Under the tablet: paper, then the lines kept for a second line (STRIP_SLOT), then paper, then the picture. */
+  after: 10,
+  gap: 6,
+  /** The trunk under the picture. */
+  tail: 40,
+  /** The length of a way: a little less than a window, so an arm or the next city is nearly always in sight. */
+  way: 720,
+  /** An arm's length in shares of the strip's width per unit of its reach, and the paper it leaves at the edge. */
+  arm: 1.15,
+  clear: 22,
+} as const
+
+/** On the phone each city's rows and the lines they break into at the tablet's width (tested against the page). */
+export const STRIP_ROWS: Record<CityId, { readonly rows: number; readonly lines: number }> = {
+  mainz: { rows: 4, lines: 9 },
+  darmstadt: { rows: 5, lines: 12 },
+  berlin: { rows: 3, lines: 4 },
+}
+
+/** The room a city's picture gets under its tablet, as a share of the strip's width. */
+export const STRIP_PICTURE: Record<CityId, number> = { mainz: 0.72, darmstadt: 0.475, berlin: 0.615 }
+
+/** The size of the page's type on a strip `w` wide, and the height of its lines. */
+export function stripType(w: number): { size: number; line: number } {
+  // half a character to spare, so a line that is exactly full still fits in a font a hair wider
+  const size = (Math.min(w, STRIP.max) - 2 * (STRIP.margin + STRIP.inset)) / ((STRIP.columns + 0.5) * 0.6)
+  return { size, line: size * STRIP.leading }
+}
+
+/**
+ * The lines kept free under each tablet for the second line of the row last asked: as many as the longest
+ * second line of that city needs (tested against the page). Paper, so at rest it is the space before the picture.
+ */
+export const STRIP_SLOT: Record<CityId, number> = { mainz: 3, darmstadt: 3, berlin: 2 }
+
+/** The tablet of `id` on a strip `w` wide: the rows, a third of a line between them. */
+export function tabletRect(id: CityId, w: number): Rect {
+  const { line } = stripType(w)
+  const { rows, lines } = STRIP_ROWS[id]
+  return { x: STRIP.margin, y: STRIP.tablet, w: w - 2 * STRIP.margin, h: 2 * STRIP.pad + (lines + (rows - 1) / 3) * line }
+}
+
+/** Where a city's picture begins on a strip `w` wide: under the tablet and the lines kept for a second line. */
+export function pictureTop(id: CityId, w: number): number {
+  const t = tabletRect(id, w)
+  return t.y + t.h + STRIP.after + STRIP_SLOT[id] * stripType(w).line + STRIP.gap
+}
+
+/** Heights on narrow windows as a function of the strip's width; each is a straight line. */
+const NARROW_HEIGHT: Record<Exclude<SceneId, 'sky'>, (w: number) => number> = {
+  'way-mainz': () => STRIP.way,
+  mainz: (w) => cityHeight('mainz', w),
+  'way-darmstadt': () => STRIP.way,
+  darmstadt: (w) => cityHeight('darmstadt', w),
+  'way-berlin': () => STRIP.way,
+  berlin: (w) => cityHeight('berlin', w),
+  'way-now': () => STRIP.way,
+  now: (w) => w * 1.06 + 70,
+}
+
+function cityHeight(id: CityId, w: number): number {
+  return pictureTop(id, w) + STRIP_PICTURE[id] * w + STRIP.tail
+}
+
+/** A height that is a straight line in the strip's width, as CSS. */
+function narrowCss(height: (w: number) => number): string {
+  const b = height(0)
+  const a = (height(100) - b) / 100
+  const px = `${Math.round(b * 100) / 100}px`
+  return Math.abs(a) < 1e-9 ? px : `calc(min(100vw, ${STRIP.max}px) * ${Math.round(a * 1e5) / 1e5} + ${px})`
+}
 
 export const HEIGHT = Object.fromEntries(
   ORDER.map((id) => [
     id,
     id === 'sky'
-      ? { wide: 'max(100svh, 720px)', narrow: 'max(86svh, 560px)' }
+      ? // on the strip a whole number of the sky's rows (ten pixels each), so its lower edge cuts no row in half
+        { wide: 'max(100svh, 720px)', narrow: 'round(down, max(86svh, 560px), 10px)' }
       : id === 'now'
         ? { wide: 'max(100svh, 860px)', narrow: narrowCss(NARROW_HEIGHT.now) }
         : { wide: `${isWay(id) ? WAY_HEIGHT : CITY_HEIGHT[id]}px`, narrow: narrowCss(NARROW_HEIGHT[id]) },
@@ -108,17 +186,18 @@ export type Sheet = {
   readonly nowZone: Rect | null
   /** The tablet over a city's list (wide windows only). */
   readonly plaque: Rect | null
+  /** The tablet a city's rows are written on (phones only). */
+  readonly tablet: Rect | null
 }
 
 /** Narrow compositions stop growing at this width, should they ever be shown in a wider window. */
-const NARROW_MAX = 760
+const NARROW_MAX = STRIP.max
 
 /** The height of a scene between the sky and `now`. */
 function between(id: SceneId, env: Env): number {
   if (id === 'sky' || id === 'now') return 0
   if (!env.narrow) return isWay(id) ? WAY_HEIGHT : CITY_HEIGHT[id]
-  const [a, b] = NARROW_HEIGHT[id]
-  return env.w * a + b
+  return NARROW_HEIGHT[id](env.w)
 }
 
 /** Radius of a vessel on a great circle of radius `r`. */
@@ -173,9 +252,7 @@ export function sheet(id: SceneId, env: Env): Sheet {
   let nowTop = 0
   if (id !== 'now') {
     nowTop = env.h + below
-    nowHeight = env.narrow
-      ? env.w * NARROW_HEIGHT.now[0] + NARROW_HEIGHT.now[1]
-      : env.pageHeight - env.pageTop - env.h - below
+    nowHeight = env.narrow ? NARROW_HEIGHT.now(env.w) : env.pageHeight - env.pageTop - env.h - below
     if (!(nowHeight > 300)) nowHeight = 900
   }
   const { axis, circle: c } = frame(env, nowHeight)
@@ -201,6 +278,7 @@ export function sheet(id: SceneId, env: Env): Sheet {
     zone: id === 'now' ? nowZone : zone,
     nowZone,
     plaque: wide && isCity(id) ? plaqueRect(id, env.w, env.h) : null,
+    tablet: !wide && isCity(id) ? tabletRect(id, env.w) : null,
   }
 }
 
@@ -424,10 +502,12 @@ export function drawArms(g: G, env: Env, s: Sheet, arms: readonly Arm[], y: numb
     const dx = arm.side * Math.cos(a)
     const dy = -Math.sin(a)
     // As long as it is meant to be, but inside the box.
-    const room = (arm.side < 0 ? s.axis : env.w - s.axis) - 10
+    const room = (arm.side < 0 ? s.axis : env.w - s.axis) - (env.narrow ? STRIP.clear : 10)
+    // On the strip an arm ends on the paper, well before the edge: an arm that runs out of the sheet reads as cut off.
+    const meant = env.narrow ? arm.reach * STRIP.arm * Math.min(env.w, STRIP.max) : arm.reach * Math.max(env.w, 900)
     const length = arm.to
       ? Math.hypot(arm.to.x - s.axis, arm.to.y - y)
-      : Math.max(60, Math.min(arm.reach * Math.max(env.w, 900), room / Math.cos(a), (y - 10) / Math.sin(a)))
+      : Math.max(60, Math.min(meant, room / Math.cos(a), (y - 10) / Math.sin(a)))
     // The hand does not draw a ruled line: the stroke bows a little, upwards.
     const bow = length * 0.03
     const xs: number[] = []
