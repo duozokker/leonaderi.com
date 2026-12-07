@@ -1,9 +1,14 @@
 /**
- * Plays the circuit's sound names through the site's sound module. `piano:<semitones>` is a note of the piano
- * re-pitched by that many semitones; the second note of a tick is rolled 60 ms after the first, like a hand on old
- * keys. Names the sound module does not know are skipped, so the circuit is silent rather than broken.
+ * What the hidden circuit is allowed to say: one thing. When it wakes, one full, slow tone (`wake`, made in code,
+ * see src/sound/tones.ts). Everything else the layer names (the tick of each wire, the clack of a cut, the piano
+ * note of every ignition, the bell of the held centre) stays silent: the circuit is felt, not heard.
+ *
+ * Call it every frame with what the layer's step returned and whether it is awake:
+ *   playCircuitSounds(layer.step(env, nodes), layer.awake)
+ * The tone plays on the frame the circuit goes from asleep to awake, once; it may play again only after the
+ * circuit has slept.
  */
-import { now, play, semitones, SOUND_NAMES, type SoundName } from '../sound/index.ts'
+import { play } from '../sound/index.ts'
 
 export type CircuitSound = { readonly name: string; readonly semitones: number }
 
@@ -15,20 +20,21 @@ export function parseSound(text: string): CircuitSound {
   return { name: text.slice(0, i), semitones: Number.isFinite(n) ? n : 0 }
 }
 
-const known = (name: string): name is SoundName => (SOUND_NAMES as readonly string[]).includes(name)
-
-export function playCircuitSounds(names: readonly string[]): void {
-  let notes = 0
-  for (const text of names) {
-    const s = parseSound(text)
-    if (!known(s.name)) continue
-    if (s.name !== 'piano') {
-      play(s.name)
-      continue
-    }
-    const t = now()
-    const when = notes > 0 && t !== null ? t + 0.06 * notes : undefined
-    play(s.name, { rate: semitones(s.semitones), when })
-    notes++
+/** the sounds a frame of the circuit plays: `wake` on the frame it wakes, nothing else, ever */
+export function createCircuitVoice(out: (name: 'wake') => boolean = (name) => play(name)) {
+  let awake = false
+  return (_names: readonly string[], nowAwake = false): string[] => {
+    const woke = nowAwake && !awake
+    awake = nowAwake
+    if (!woke) return []
+    out('wake')
+    return ['wake']
   }
+}
+
+const voice = createCircuitVoice()
+
+/** play what one frame of the circuit may play (see the header); returns the names played */
+export function playCircuitSounds(names: readonly string[], awake = false): string[] {
+  return voice(names, awake)
 }

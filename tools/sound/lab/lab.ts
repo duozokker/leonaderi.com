@@ -1,9 +1,10 @@
 // The audition page's script: the site's own engine (src/sound) on the site's own files, embedded as base64 so the
 // page also works from the file system. Bundled by tools/sound/lab/build-lab.mjs.
 import palette from '../../../src/sound/palette.json'
-import { SOUND_NAMES, paletteOptions, pentatonic, pianoSample, type Palette } from '../../../src/sound/index.ts'
+import { SKY_CHANNEL, SOUND_NAMES, paletteOptions, pianoSample, type Palette } from '../../../src/sound/index.ts'
 import { createAmbient } from '../../../src/sound/ambient.ts'
-import { createUiSound, pickVariant } from '../../../src/sound/ui-sound.ts'
+import { createEngine } from '../../../src/sound/engine.ts'
+import { AMBIENT_FADE_IN, AMBIENT_FADE_OUT } from '../../../src/sound/sky-gate.ts'
 
 declare global {
   interface Window {
@@ -21,7 +22,7 @@ const blobUrl = ({ type, base64 }: { type: string; base64: string }): string => 
 const base = paletteOptions(palette as unknown as Palette, '/')
 const urls: Record<string, string> = {}
 for (const id of Object.keys(base.sprites)) urls[id] = blobUrl(window.SOUND_SPRITES[id]!)
-const engine = createUiSound({ ...base, sprites: urls, eager: ['ui', 'scene'], storageKey: 'sound-lab' })
+const engine = createEngine({ ...base, sprites: urls, storageKey: 'sound-lab' })
 engine.bind(document)
 engine.setEnabled(true)
 
@@ -57,42 +58,34 @@ const button = (parent: HTMLElement, label: string, fn: () => void, title = ''):
   return b
 }
 
-for (const name of SOUND_NAMES) button(row('sounds'), name, () => hear(name))
+for (const name of SOUND_NAMES) if (name !== 'piano') button(row('sounds'), name, () => hear(name))
 
 const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 const noteName = (midi: number): string => `${NOTE[midi % 12]}${Math.floor(midi / 12) - 1}`
-for (let step = -5; step <= 10; step++) {
-  const midi = Math.round(57 + 12 * Math.log2(pentatonic(step)))
-  button(row('pentatonic'), noteName(midi), () => hear('piano', { rate: pentatonic(step) }), `pentatonic(${step})`)
-}
 for (const midi of [37, 40, 42, 44, 45, 47, 49, 51, 52, 54, 55, 56, 57, 59, 61, 63, 64, 66, 68, 69, 71, 73]) {
-  button(row('dorian'), noteName(midi), () => hear('piano', { rate: 2 ** ((midi - 57) / 12) }), midi === 55 ? 'the bitter neighbour' : '')
+  button(row('dorian'), noteName(midi), () => hear('piano', { rate: 2 ** ((midi - 57) / 12), gain: 0.32 }), midi === 55 ? 'the bitter neighbour' : '')
 }
 
-let last = -1
-button(row('ticks'), 'ten ticks', () => {
-  for (let i = 0; i < 10; i++) {
-    setTimeout(() => {
-      last = pickVariant(3, last)
-      hear(`tick_${last + 1}`, {}, 0)
-    }, i * 120)
-  }
-})
-button(row('ticks'), 'ten ticks, fast', () => {
-  for (let i = 0; i < 10; i++) setTimeout(() => hear(`tick_${(last = pickVariant(3, last)) + 1}`, {}, 0), i * 55)
+// the ring turned by hand: a tooth every 40 ms for three seconds; the engine lets a stone through every 700 ms
+button(row('ring'), 'turn the ring for three seconds', () => {
+  for (let i = 0; i < 75; i++) setTimeout(() => hear('stone', {}, 0), i * 40)
 })
 
 const ambient = createAmbient({
   note: (rate, gain, when) => {
     const s = pianoSample(rate)
-    return engine.play(s.name, { rate: s.rate, gain, when })
+    return engine.play(s.name, { rate: s.rate, gain, when, channel: SKY_CHANNEL })
   },
   now: () => engine.now(),
   enabled: () => engine.isEnabled(),
-  firstIn: 0.5,
 })
 const sky = button(row('sky'), 'sky music: start', () => {
-  if (ambient.isRunning()) ambient.stop()
-  else ambient.start()
-  sky.textContent = ambient.isRunning() ? 'sky music: stop (notes ring out)' : 'sky music: start'
+  if (ambient.isRunning()) {
+    ambient.stop()
+    engine.fade(SKY_CHANNEL, 0, AMBIENT_FADE_OUT)
+  } else {
+    engine.fade(SKY_CHANNEL, 1, AMBIENT_FADE_IN)
+    ambient.start()
+  }
+  sky.textContent = ambient.isRunning() ? `sky music: stop (fades out over ${AMBIENT_FADE_OUT} s)` : 'sky music: start'
 })

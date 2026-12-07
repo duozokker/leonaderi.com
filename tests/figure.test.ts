@@ -1,14 +1,34 @@
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { injectScenes, pieces } from '../build/scenes-plugin.ts'
+import type { SceneStill, Still } from '../build/stills.ts'
 import { cssLength, type Viewport } from '../src/ascii/length.ts'
 import { cellOf, drawTone, gridOf, toRows, type Surface } from '../src/ascii/render.ts'
 import type { Env, Label, Scene } from '../src/ascii/types.ts'
-import { CITY_PLATE, PLATES, SYMBOLS, TEETH, TEXT, centreStage, nowClear, nowNodes, scenes, toothedRing } from '../src/figure/index.ts'
-import { resetRing } from '../src/figure/now.ts'
+import { createCircuit, type CircuitLayer } from '../src/circuit/layer.ts'
+import { resetBell } from '../src/figure/cities.ts'
+import {
+  CITY_HEIGHT,
+  CITY_PLATE,
+  MARK_BLOCKS,
+  MARK_PLATES,
+  ORDER,
+  PLATES,
+  SYMBOLS,
+  TEETH,
+  TEXT,
+  WAY_HEIGHT,
+  nowClear,
+  nowNodes,
+  scenes,
+  stillScenes,
+  toothedRing,
+} from '../src/figure/index.ts'
+import { resetMark, resetRing, useCircuit } from '../src/figure/now.ts'
 import { sheet } from '../src/figure/sheet.ts'
-import { resetSky } from '../src/figure/sky.ts'
+import { moonPhase, resetSky } from '../src/figure/sky.ts'
 import { SKY_WORDS } from '../src/figure/words.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -25,7 +45,7 @@ function surface(): Surface {
 
 const plates: Record<string, CanvasImageSource | undefined> = {}
 
-/** The environments of all five scenes for a window, laid out the way the page lays them out on wide windows. */
+/** The environments of all the scenes for a window, laid out the way the page lays them out on wide windows. */
 function envs(view: Viewport, narrow: boolean, over: Partial<Env> = {}): Env[] {
   const heights = scenes.map((scene) => Math.round(cssLength(narrow ? scene.height.narrow : scene.height.wide, view)))
   const pageHeight = heights.reduce((a, b) => a + b, 0)
@@ -70,13 +90,20 @@ beforeAll(async () => {
 beforeEach(() => {
   resetRing()
   resetSky()
-  toothedRing.onCrank = null
-  centreStage.taken = false
+  resetBell()
+  resetMark()
+  useCircuit(null)
 })
 
-describe('the five scenes', () => {
-  it('come in the order of the page, top first', () => {
-    expect(scenes.map((s) => s.id)).toEqual(['sky', 'mainz', 'darmstadt', 'berlin', 'now'])
+const WAYS = ['way-mainz', 'way-darmstadt', 'way-berlin', 'way-now']
+const isWay = (id: string): boolean => WAYS.includes(id)
+const inkOf = (rows: readonly string[]): number => rows.join('').replace(/ /g, '').length
+
+describe('the nine scenes', () => {
+  it('come in the order of the page, top first: the night, then a long way before every place', () => {
+    expect(scenes.map((s) => s.id)).toEqual(['sky', 'way-mainz', 'mainz', 'way-darmstadt', 'darmstadt', 'way-berlin', 'berlin', 'way-now', 'now'])
+    expect(scenes.map((s) => s.id)).toEqual([...ORDER])
+    expect(stillScenes.map((s) => s.id)).toEqual([...ORDER])
   })
 
   it('give heights that are CSS lengths the build can read', () => {
@@ -85,27 +112,42 @@ describe('the five scenes', () => {
         const px = cssLength(text, view)
         expect(Number.isFinite(px), `${scene.id}: ${text}`).toBe(true)
         expect(px).toBeGreaterThan(300)
-        expect(px).toBeLessThan(2400)
+        expect(px).toBeLessThan(3000)
       }
     }
   })
 
+  it('make every way longer than a laptop window, and leave the cities their size', () => {
+    for (const id of WAYS) {
+      expect(cssLength(sceneOf(id).height.wide, WIDE)).toBe(WAY_HEIGHT)
+      expect(WAY_HEIGHT).toBeGreaterThan(900 * 2)
+      expect(cssLength(sceneOf(id).height.narrow, NARROW)).toBeGreaterThan(NARROW.h)
+    }
+    for (const id of ['mainz', 'darmstadt', 'berlin'] as const) expect(cssLength(sceneOf(id).height.wide, WIDE)).toBe(CITY_HEIGHT[id])
+    // the bottom block is one window
+    expect(cssLength(sceneOf('now').height.wide, WIDE)).toBe(900)
+  })
+
   it('only the sky is dark and only the sky sets larger characters', () => {
     expect(scenes.filter((s) => s.dark).map((s) => s.id)).toEqual(['sky'])
-    expect(scenes.map((s) => cellOf(s))).toEqual([5, 3, 3, 3, 3])
+    expect(scenes.map((s) => cellOf(s))).toEqual([5, 3, 3, 3, 3, 3, 3, 3, 3])
   })
 
   it('name plates that exist, at the size the drawing counts on, each under 120 KB', async () => {
     const names = new Set(scenes.flatMap((scene) => scene.plates ?? []))
-    expect([...names].sort()).toEqual(Object.values(CITY_PLATE).slice().sort())
+    expect([...names].sort()).toEqual([...Object.values(CITY_PLATE), 'rocket', ...MARK_PLATES].sort())
+    expect(MARK_PLATES).toEqual(SYMBOLS.map((symbol) => `mark-${symbol.toLowerCase()}`))
     for (const name of names) {
       const file = resolve(root, 'public/plates', `${name}.png`)
       expect(existsSync(file), file).toBe(true)
       expect(statSync(file).size).toBeLessThan(120_000)
       const image = await loadImage(file)
-      const spec = PLATES[name as keyof typeof PLATES]
-      expect([image.width, image.height]).toEqual([spec.w, spec.h])
+      const size = name in PLATES ? PLATES[name as keyof typeof PLATES] : name === 'rocket' ? { w: 72, h: 391 } : { w: MARK_BLOCKS, h: MARK_BLOCKS }
+      expect([image.width, image.height], name).toEqual([size.w, size.h])
     }
+    // and nothing lies about that no scene asks for
+    const files = readdirSync(resolve(root, 'public/plates')).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4))
+    expect(files.sort()).toEqual([...names].sort())
   })
 })
 
@@ -122,25 +164,58 @@ describe('drawing', () => {
         const { cols, rows } = gridOf(all[i].w, all[i].h, all[i].cell)
         expect(first.length).toBe(rows)
         expect(first.every((row) => row.length === cols && /^[\x20-\x7E]*$/.test(row))).toBe(true)
-        // every scene shows something, and none is a grey wall
-        const inked = first.join('').replace(/ /g, '').length / (cols * rows)
-        expect(inked, scene.id).toBeGreaterThan(0.01)
-        expect(inked, scene.id).toBeLessThan(0.45)
+        // every scene shows something, and none is a grey wall; a way is almost all paper
+        const inked = inkOf(first) / (cols * rows)
+        expect(inked, scene.id).toBeGreaterThan(isWay(scene.id) ? 0.002 : 0.01)
+        expect(inked, scene.id).toBeLessThan(isWay(scene.id) ? 0.12 : 0.45)
       })
     })
   }
 
   it('works before the plates have arrived', () => {
-    for (const env of envs(WIDE, false, { plates: {} })) {
-      const scene = scenes.find((s) => cellOf(s) === env.cell && cssLength(s.height.wide, WIDE) === env.h) as Scene
-      expect(() => render(scene, env)).not.toThrow()
-    }
+    const all = envs(WIDE, false, { plates: {} })
+    scenes.forEach((scene, i) => expect(() => render(scene, all[i]), scene.id).not.toThrow())
   })
 
   it('draws at night, with a pointer and with a highlighted product', () => {
     for (const [i, scene] of scenes.entries()) {
       const env = envs(WIDE, false, { night: true, sun: { el: -0.4, az: 0.2 }, pointer: { x: 700, y: 300 }, highlight: 'Tr' })[i]
       expect(() => render(scene, env)).not.toThrow()
+    }
+  })
+
+  it('stands still under the pointer: nothing on the sheet follows it', () => {
+    for (const still of [true, false]) {
+      const bare = envs(WIDE, false, { still, t: 40 })
+      const pointed = envs(WIDE, false, { still, t: 40, pointer: { x: 700, y: 300 } })
+      scenes.forEach((scene, i) => {
+        scene.step?.(bare[i])
+        const a = render(scene, bare[i])
+        scene.step?.(pointed[i])
+        expect(render(scene, pointed[i]), scene.id).toEqual(a)
+      })
+    }
+  })
+
+  it('moves by itself only in the sky, in the river under the cathedral and in the teeth of the ring', () => {
+    const moving: string[] = []
+    const a = envs(WIDE, false, { still: false, t: 40 })
+    const b = envs(WIDE, false, { still: false, t: 47.3 })
+    scenes.forEach((scene, i) => {
+      scene.step?.(a[i])
+      const first = render(scene, a[i])
+      scene.step?.(b[i])
+      if (render(scene, b[i]).join('') !== first.join('')) moving.push(scene.id)
+    })
+    expect(moving).toEqual(['sky', 'mainz'])
+    const now = sceneOf('now')
+    expect(render(now, { ...envOf('now'), second: envOf('now').second + 1 })).not.toEqual(render(now, envOf('now')))
+  })
+
+  it('takes a gesture nowhere but on the cathedral (a click) and in the great circle', () => {
+    expect(scenes.filter((s) => s.input).map((s) => s.id)).toEqual(['mainz', 'now'])
+    for (const file of readdirSync(resolve(root, 'src/figure'))) {
+      expect(readFileSync(resolve(root, 'src/figure', file), 'utf8'), file).not.toMatch(/env\.wave/)
     }
   })
 
@@ -153,34 +228,43 @@ describe('drawing', () => {
     expect(changed).toBeLessThan(a.length)
   })
 
-  it('keeps the room for the text empty on wide windows', () => {
-    for (const id of ['mainz', 'darmstadt', 'berlin'] as const) {
-      const env = envOf(id)
-      const rows = render(sceneOf(id), env)
-      const left = id === 'darmstadt'
-      const top = Math.round(env.h * TEXT.at)
-      const x0 = left ? 0 : env.w - TEXT.wide
-      let ink = 0
-      for (let r = Math.ceil(top / 6); r < Math.floor((top + TEXT.tall[id]) / 6); r++) {
-        ink += rows[r].slice(Math.ceil(x0 / 3), Math.floor((x0 + TEXT.wide) / 3)).replace(/ /g, '').length
+  it('keeps the room for the text empty on wide windows, as tall as the text is without scripts', () => {
+    // measured on the page with every second line showing
+    const bare = { mainz: 576, darmstadt: 728, berlin: 376 }
+    for (const view of [WIDE, { w: 1280, h: 720 }, { w: 1920, h: 1080 }, { w: 2560, h: 1440 }]) {
+      for (const id of ['mainz', 'darmstadt', 'berlin'] as const) {
+        expect(TEXT.tall[id]).toBeGreaterThanOrEqual(bare[id])
+        const env = envOf(id, view)
+        const rows = render(sceneOf(id), env)
+        const left = id === 'darmstadt'
+        const top = Math.round(env.h * TEXT.at)
+        const x0 = left ? 0 : env.w - TEXT.wide
+        let ink = 0
+        for (let r = Math.ceil(top / 6); r < Math.floor((top + TEXT.tall[id]) / 6); r++) {
+          ink += rows[r].slice(Math.ceil(x0 / 3), Math.floor((x0 + TEXT.wide) / 3)).replace(/ /g, '').length
+        }
+        expect(ink, `${id} at ${view.w}`).toBe(0)
       }
-      expect(ink, id).toBe(0)
     }
   })
 
-  it('lets nothing but the pale rim run behind the text of the last scene', () => {
+  it('lets nothing but the rim run behind the text of the last scene', () => {
     const env = envOf('now')
     const rows = render(sceneOf('now'), env)
     const top = env.h - TEXT.now.tall
-    let heavy = 0
     let any = 0
-    for (let r = Math.ceil(top / 6); r < rows.length; r++) {
-      const part = rows[r].slice(0, Math.floor(TEXT.now.wide / 3))
-      any += part.replace(/ /g, '').length
-      heavy += part.replace(/[^#%@]/g, '').length
-    }
+    for (let r = Math.ceil(top / 6); r < rows.length; r++) any += rows[r].slice(0, Math.floor(TEXT.now.wide / 3)).replace(/ /g, '').length
     expect(any).toBeGreaterThan(0)
-    expect(heavy).toBe(0)
+    // no vessel and nothing from inside the circle: only the rim and its teeth pass under the words
+    const c = sheet('now', env).circle
+    for (const node of nowNodes(env).slice(1)) expect(node.x - node.r >= TEXT.now.wide - 1 || node.y + node.r <= top).toBe(true)
+    let far = 0
+    for (let r = Math.ceil(top / 6); r < rows.length; r++) {
+      for (let col = 0; col < Math.floor(TEXT.now.wide / 3); col++) {
+        if (rows[r][col] !== ' ' && Math.hypot(col * 3 + 1.5 - c.x, r * 6 + 3 - c.y) < c.r * 0.8) far++
+      }
+    }
+    expect(far).toBe(0)
   })
 })
 
@@ -188,26 +272,57 @@ describe('the sheet', () => {
   it('has one axis, and every scene finds the crown and the great circle in the same place', () => {
     const all = envs(WIDE, false)
     const sheets = scenes.map((scene, i) => sheet(scene.id as 'sky', all[i]))
+    const last = sheets.length - 1
     expect(new Set(sheets.map((s) => s.axis)).size).toBe(1)
     sheets.forEach((s, i) => {
-      // in page coordinates
+      // in page coordinates: the crown sits where the night ends
       expect(s.crownY + all[i].pageTop).toBe(all[1].pageTop)
-      expect(s.circle.y + all[i].pageTop).toBeCloseTo(sheets[4].circle.y + all[4].pageTop, 6)
-      expect(s.circle.r).toBeCloseTo(sheets[4].circle.r, 6)
+      expect(s.circle.y + all[i].pageTop).toBeCloseTo(sheets[last].circle.y + all[last].pageTop, 6)
+      expect(s.circle.r).toBeCloseTo(sheets[last].circle.r, 6)
     })
-    // too large for its box: the top of the rim rises into the scene above
-    expect(sheets[4].circle.y - sheets[4].circle.r).toBeLessThan(0)
-    expect(sheets[4].rooted).toBe(true)
+    // too large for its box: the top of the rim rises into the way above
+    expect(sheets[last].circle.y - sheets[last].circle.r).toBeLessThan(0)
+    expect(sheets[last].rooted).toBe(true)
+    // Leo's window: the block he calls perfect
+    expect(sheets[last].circle.r).toBeCloseTo(878 / 1.72, 6)
+  })
+
+  it('keeps the great circle on the trunk from 1280 pixels up, and lets it grow with a large window', () => {
+    const radius = (view: Viewport): number => sheet('now', envOf('now', view)).circle.r
+    for (const view of [{ w: 1280, h: 720 }, { w: 1280, h: 900 }, { w: 1440, h: 900 }, { w: 1512, h: 982 }, { w: 1728, h: 1117 }, { w: 1920, h: 1080 }, { w: 2200, h: 1240 }, { w: 2560, h: 1440 }]) {
+      const s = sheet('now', envOf('now', view))
+      expect(s.rooted, `${view.w}x${view.h}`).toBe(true)
+      expect(s.circle.x + s.circle.r).toBeLessThan(view.w)
+    }
+    expect(radius({ w: 1920, h: 1080 })).toBeGreaterThan(radius(WIDE))
+    expect(radius({ w: 2560, h: 1440 })).toBeGreaterThan(radius({ w: 1920, h: 1080 }))
   })
 
   it('keeps the vessels clear of the text at every wide width', () => {
-    for (const w of [1180, 1280, 1440, 1728, 2200]) {
-      const env = envOf('now', { w, h: 900 })
+    for (const view of [{ w: 1180, h: 900 }, { w: 1280, h: 720 }, { w: 1440, h: 900 }, { w: 1728, h: 1117 }, { w: 2200, h: 1240 }, { w: 2560, h: 1440 }]) {
+      const env = envOf('now', view)
       for (const node of nowNodes(env).slice(1)) {
         const beside = node.x - node.r >= TEXT.now.wide - 1
         const above = node.y + node.r <= env.h - TEXT.now.tall
-        expect(beside || above, `${w}: ${node.symbol}`).toBe(true)
-        expect(node.x + node.r).toBeLessThanOrEqual(w)
+        expect(beside || above, `${view.w}: ${node.symbol}`).toBe(true)
+        expect(node.x + node.r).toBeLessThanOrEqual(view.w)
+      }
+    }
+  })
+
+  it('draws a way as trunk and a few arms, and its still as the bare trunk', () => {
+    const all = envs(WIDE, false)
+    for (const id of ['way-darmstadt', 'way-berlin']) {
+      const i = scenes.findIndex((s) => s.id === id)
+      const live = render(scenes[i], all[i])
+      const bare = render(stillScenes[i], all[i])
+      expect(inkOf(bare)).toBeGreaterThan(0)
+      expect(inkOf(bare)).toBeLessThan(inkOf(live))
+      // the trunk runs through every row, and outside it the bare way is paper
+      const axis = Math.round(sheet(id as 'way-berlin', all[i]).axis / 3)
+      for (const row of bare) {
+        expect(row.slice(axis - 8, axis + 8).trim()).not.toBe('')
+        expect(row.slice(0, axis - 8).trim() + row.slice(axis + 8).trim()).toBe('')
       }
     }
   })
@@ -234,27 +349,61 @@ describe('the great circle', () => {
     }
   })
 
-  it('has a free middle for a picture, and empties it when asked', () => {
+  it('stamps the mark of a pointed product in its middle, 32 characters across', () => {
+    const scene = sceneOf('now')
     const env = envOf('now')
     const clear = nowClear(env)
     const [centre] = nowNodes(env)
     expect([clear.x, clear.y]).toEqual([centre.x, centre.y])
-    // 130 columns of 3 px
-    expect(clear.r * 2).toBeGreaterThan(390)
-    const scene = sceneOf('now')
-    centreStage.taken = true
-    const rows = render(scene, env)
-    centreStage.taken = false
-    const reach = clear.r - 6
-    let ink = 0
-    for (let r = 0; r < rows.length; r++) {
-      const dy = r * 6 + 3 - clear.y
-      if (Math.abs(dy) >= reach) continue
-      const half = Math.sqrt(reach * reach - dy * dy)
-      ink += rows[r].slice(Math.ceil((clear.x - half) / 3), Math.floor((clear.x + half) / 3)).replace(/ /g, '').length
+    const side = MARK_BLOCKS * env.cell * 2
+    expect(side / env.cell).toBeGreaterThanOrEqual(24)
+    expect(side / env.cell).toBeLessThanOrEqual(32)
+    expect(Math.hypot(side, side) / 2 + 12).toBeLessThan(clear.r)
+    const plain = render(scene, env)
+    const seen = new Set<string>()
+    for (const symbol of SYMBOLS) {
+      const marked = render(scene, { ...env, highlight: symbol })
+      let inside = 0
+      marked.forEach((row, r) => {
+        for (let col = 0; col < row.length; col++) {
+          if (row[col] === plain[r][col]) continue
+          const x = col * 3 + 1.5
+          const y = r * 6 + 3
+          // the mark in the middle (elsewhere: the pointed vessel, and its triangle a little darker)
+          if (Math.abs(x - clear.x) <= side / 2 + 12 && Math.abs(y - clear.y) <= side / 2 + 12) inside++
+        }
+      })
+      expect(inside, symbol).toBeGreaterThan(20)
+      const top = Math.floor((clear.y - side / 2 - 12) / 6)
+      seen.add(marked.slice(top, top + MARK_BLOCKS + 4).map((row) => row.slice(Math.floor((clear.x - side / 2 - 12) / 3), Math.ceil((clear.x + side / 2 + 12) / 3))).join('\n'))
     }
-    expect(ink).toBe(0)
-    expect(render(scene, env).join('')).not.toBe(rows.join(''))
+    // nine different marks, and with no row pointed at the middle is as it was
+    expect(seen.size).toBe(9)
+    expect(render(scene, env)).toEqual(plain)
+    // a key that is no product leaves the middle alone
+    expect(render(scene, { ...env, highlight: 'tiktok' })).toEqual(plain)
+  })
+
+  it('lets a mark surface in a fifth of a second, and at once when motion is off', () => {
+    const scene = sceneOf('now') as Scene & { fps: number }
+    const still = envOf('now', WIDE, false, { highlight: 'Sb' })
+    scene.step?.(still)
+    expect(scene.fps).toBe(0)
+    const full = render(scene, still)
+    resetMark()
+    const moving = (t: number, highlight: string | null = 'Sb'): Env => envOf('now', WIDE, false, { still: false, t, highlight })
+    scene.step?.(moving(10))
+    expect(scene.fps).toBe(30)
+    expect(render(scene, moving(10))).not.toEqual(full)
+    for (const t of [10.05, 10.1, 10.15, 10.2, 10.25]) scene.step?.(moving(t))
+    expect(scene.fps).toBe(0)
+    expect(render(scene, moving(10.25))).toEqual(full)
+    // and it sinks again when the row is left
+    scene.step?.(moving(11, null))
+    expect(scene.fps).toBe(30)
+    for (const t of [11.05, 11.1, 11.15, 11.2]) scene.step?.(moving(t, null))
+    expect(scene.fps).toBe(0)
+    expect(render(scene, moving(11.2, null))).toEqual(render(scene, envOf('now')))
   })
 
   it('carries LEONADR in its sixty teeth, and four marks', () => {
@@ -276,7 +425,7 @@ describe('the great circle', () => {
     expect(toothedRing.position(env.second + 1)).toBe((toothedRing.position(env.second) + 1) % 60)
   })
 
-  it('can be dragged by its rim: a tick and a call for every tooth, then it runs the other way', () => {
+  it('can be dragged by its rim: a call for every tooth and no sound, then it runs the other way', () => {
     const scene = sceneOf('now')
     const env = envOf('now')
     const c = sheet('now', env).circle
@@ -287,21 +436,35 @@ describe('the great circle', () => {
     const cranks: number[] = []
     toothedRing.onCrank = (step) => cranks.push(step)
     const before = toothedRing.position(env.second)
-    // inside the circle nothing can be dragged
+    // inside the circle nothing can be dragged, and a pointer that only passes is not ours
     expect(scene.input?.({ type: 'down', ...{ x: c.x + 60, y: c.y + 60 } }, env)).toBe(false)
+    expect(scene.input?.({ type: 'move', ...at(20) }, env)).toBe(false)
+    expect(scene.input?.({ type: 'up', ...at(20) }, env)).toBe(false)
     expect(scene.input?.({ type: 'down', ...at(20) }, env)).toBe(true)
     expect(toothedRing.dragging).toBe(true)
     // three teeth clockwise, in small moves
-    for (const degrees of [23, 29, 35, 38.2]) scene.input?.({ type: 'move', ...at(degrees) }, env)
+    for (const degrees of [23, 29, 35, 38.2]) expect(scene.input?.({ type: 'move', ...at(degrees) }, env)).toBe(true)
     expect(cranks).toEqual([1, 1, 1])
     expect(toothedRing.position(env.second)).toBe((before + 3) % 60)
-    expect(scene.step?.(env)).toEqual(['tick_1', 'tick_2', 'tick_3'].map((_, i) => `tick_${((before + i) % 3) + 1}`))
+    expect(scene.step?.(env) ?? []).toEqual([])
     expect(scene.input?.({ type: 'up', ...at(38.2) }, env)).toBe(true)
-    expect(scene.step?.(env)).toEqual(['clack'])
+    expect(scene.step?.(env) ?? []).toEqual([])
     expect(toothedRing.direction).toBe(-1)
     // no jump on letting go, and from now on backwards
     expect(toothedRing.position(env.second)).toBe((before + 3) % 60)
     expect(toothedRing.position(env.second + 2)).toBe((before + 1) % 60)
+  })
+
+  it('keeps its direction when the browser takes the gesture away', () => {
+    const scene = sceneOf('now')
+    const env = envOf('now')
+    const c = sheet('now', env).circle
+    const at = (degrees: number): { x: number; y: number } => ({ x: c.x + Math.cos((degrees * Math.PI) / 180) * (c.r - 10), y: c.y + Math.sin((degrees * Math.PI) / 180) * (c.r - 10) })
+    scene.input?.({ type: 'down', ...at(20) }, env)
+    scene.input?.({ type: 'move', ...at(33) }, env)
+    scene.input?.({ type: 'cancel', ...at(33) }, env)
+    expect(toothedRing.dragging).toBe(false)
+    expect(toothedRing.direction).toBe(1)
   })
 
   it('does not take a press where the text lies over the rim', () => {
@@ -326,6 +489,161 @@ describe('the great circle', () => {
     toothedRing.release()
     expect(toothedRing.position(env.second + 5)).toBe((before + 3) % 60)
     expect(toothedRing.position(env.second + 6)).toBe((before + 4) % 60)
+  })
+})
+
+describe('the hidden circuit in the great circle', () => {
+  type Fake = CircuitLayer & { awake: boolean; ticks: number; dragging: boolean; cranks: number[]; stepped: { pointer: Env['pointer']; nodes: number }[]; drawn: number; takes: boolean }
+  const fake = (): Fake => {
+    const f = {
+      awake: false,
+      ticks: 0,
+      dragging: false,
+      cranks: [] as number[],
+      stepped: [] as { pointer: Env['pointer']; nodes: number }[],
+      drawn: 0,
+      takes: false,
+      tickMs: 320,
+      sigil: '',
+      burning: 0,
+      input: () => f.takes,
+      step: (env: Env, nodes: readonly unknown[]) => {
+        f.stepped.push({ pointer: env.pointer, nodes: nodes.length })
+        return ['tick_1', 'bell', 'piano:2.00']
+      },
+      draw: () => {
+        f.drawn++
+      },
+      veil: () => undefined,
+      lean: () => ({ x: 0, y: 0 }),
+      ringStep: (direction: 1 | -1) => {
+        f.cranks.push(direction)
+        f.ticks += direction
+      },
+    }
+    return f as unknown as Fake
+  }
+
+  it('is stepped and drawn with the ten points, hears nothing of the pointer, and speaks through its own voice only', () => {
+    const scene = sceneOf('now') as Scene & { fps: number }
+    const layer = fake()
+    const heard: { names: readonly string[]; awake: boolean }[] = []
+    useCircuit(layer, (names, awake) => heard.push({ names, awake }))
+    const env = envOf('now', WIDE, false, { still: false, t: 5, pointer: { x: 800, y: 400 } })
+    // none of the circuit's names reaches the stage: its bell would ring the cathedral
+    expect(scene.step?.(env) ?? []).toEqual([])
+    expect(layer.stepped).toEqual([{ pointer: null, nodes: 10 }])
+    expect(heard).toEqual([{ names: ['tick_1', 'bell', 'piano:2.00'], awake: false }])
+    render(scene, env)
+    expect(layer.drawn).toBeGreaterThan(0)
+    expect(scene.fps).toBe(0)
+  })
+
+  it('takes the ring off the seconds while wires run: a tooth for every tick, and back without a jump', () => {
+    const scene = sceneOf('now') as Scene & { fps: number }
+    const layer = fake()
+    useCircuit(layer)
+    const env = envOf('now', WIDE, false, { still: false, t: 5 })
+    scene.step?.(env)
+    const before = toothedRing.position(env.second)
+    layer.awake = true
+    scene.step?.(env)
+    expect(toothedRing.held).toBe(true)
+    expect(scene.fps).toBe(30)
+    layer.ticks = 4
+    scene.step?.({ ...env, second: env.second + 9 })
+    expect(toothedRing.position(env.second + 9)).toBe((before + 4) % 60)
+    layer.awake = false
+    scene.step?.({ ...env, second: env.second + 9 })
+    expect(toothedRing.held).toBe(false)
+    expect(scene.fps).toBe(0)
+    expect(toothedRing.position(env.second + 9)).toBe((before + 4) % 60)
+    expect(toothedRing.position(env.second + 10)).toBe((before + 5) % 60)
+  })
+
+  it('is cranked by the ring, tooth for tooth, without the ring moving twice', () => {
+    const scene = sceneOf('now')
+    const layer = fake()
+    useCircuit(layer)
+    const env = envOf('now')
+    const c = sheet('now', env).circle
+    const at = (degrees: number): { x: number; y: number } => ({ x: c.x + Math.cos((degrees * Math.PI) / 180) * (c.r - 10), y: c.y + Math.sin((degrees * Math.PI) / 180) * (c.r - 10) })
+    const before = toothedRing.position(env.second)
+    scene.input?.({ type: 'down', ...at(20) }, env)
+    for (const degrees of [26, 32.2]) scene.input?.({ type: 'move', ...at(degrees) }, env)
+    expect(layer.cranks).toEqual([1, 1])
+    scene.step?.(env)
+    expect(toothedRing.position(env.second)).toBe((before + 2) % 60)
+  })
+
+  it('gets every gesture first, and a thread that it takes is not the ring\'s', () => {
+    const scene = sceneOf('now')
+    const layer = fake()
+    useCircuit(layer)
+    const env = envOf('now')
+    const c = sheet('now', env).circle
+    layer.takes = true
+    expect(scene.input?.({ type: 'move', x: c.x + c.r - 10, y: c.y }, env)).toBe(true)
+    expect(toothedRing.dragging).toBe(false)
+  })
+
+  it('sleeps unseen: the real circuit without wires changes nothing in the drawing', () => {
+    const scene = sceneOf('now')
+    const env = envOf('now')
+    const plain = render(scene, env)
+    useCircuit(createCircuit({ persist: null, now: () => 0 }))
+    scene.step?.(env)
+    expect(render(scene, env)).toEqual(plain)
+  })
+})
+
+describe('the cathedral bell', () => {
+  const inside = { x: 400, y: 450 }
+
+  it('rings on a click on the cathedral, through the stage, and never takes the gesture', () => {
+    const scene = sceneOf('mainz')
+    const env = envOf('mainz')
+    expect(scene.input?.({ type: 'down', ...inside }, env)).toBe(false)
+    expect(scene.input?.({ type: 'move', ...inside }, env)).toBe(false)
+    expect(scene.input?.({ type: 'up', ...inside }, env)).toBe(true)
+    expect(scene.step?.(env)).toEqual(['bell'])
+    expect(scene.step?.(env) ?? []).toEqual([])
+  })
+
+  it('rests four seconds between two strokes', () => {
+    const scene = sceneOf('mainz')
+    const env = envOf('mainz')
+    const click = (second: number): boolean => {
+      const at = { ...env, second }
+      scene.input?.({ type: 'down', ...inside }, at)
+      return scene.input?.({ type: 'up', ...inside }, at) === true
+    }
+    expect(click(env.second)).toBe(true)
+    expect(click(env.second + 2)).toBe(false)
+    expect(click(env.second + 4)).toBe(true)
+    expect(scene.step?.(env)).toEqual(['bell', 'bell'])
+  })
+
+  it('is silent for a drag (that is a selection), for a click beside the cathedral and for a gesture taken away', () => {
+    const scene = sceneOf('mainz')
+    const env = envOf('mainz')
+    scene.input?.({ type: 'down', ...inside }, env)
+    expect(scene.input?.({ type: 'up', x: inside.x + 40, y: inside.y }, env)).toBe(false)
+    scene.input?.({ type: 'down', x: 1200, y: 1000 }, env)
+    expect(scene.input?.({ type: 'up', x: 1200, y: 1000 }, env)).toBe(false)
+    scene.input?.({ type: 'down', ...inside }, env)
+    expect(scene.input?.({ type: 'cancel', ...inside }, env)).toBe(false)
+    expect(scene.input?.({ type: 'up', ...inside }, env)).toBe(false)
+    expect(scene.step?.(env) ?? []).toEqual([])
+  })
+
+  it('is the only sound a scene makes', () => {
+    const heard: string[] = []
+    for (const t of [0, 1, 2.5, 3, 10, 60]) {
+      const all = envs(WIDE, false, { still: false, t })
+      scenes.forEach((scene, i) => heard.push(...(scene.step?.(all[i]) ?? [])))
+    }
+    expect(heard).toEqual([])
   })
 })
 
@@ -369,8 +687,10 @@ describe('the night', () => {
   it('is made of plain words, none of them the ones that were taken out', () => {
     expect(SKY_WORDS.length).toBeGreaterThan(60)
     for (const word of SKY_WORDS) expect(/^[\x20-\x7E]+$/.test(word), word).toBe(true)
-    expect(SKY_WORDS.join('|')).not.toMatch(/tiktok|followers|thousand members|paper on Bitcoin|MandantLink|beats/i)
-    for (const word of ['Skill Viewer', 'Sv', 'short videos', 'DiscordWallet', 'Jugend forscht', '15 million views a month']) expect(SKY_WORDS).toContain(word)
+    expect(SKY_WORDS.join('|')).not.toMatch(/followers|short videos|paper on Bitcoin|MandantLink|beats/i)
+    for (const word of ['Skill Viewer', 'Sv', 'TikTok', 'a Discord server', 'a thousand members', 'second place', 'DiscordWallet', 'Jugend forscht', '15 million views a month']) {
+      expect(SKY_WORDS).toContain(word)
+    }
   })
 
   it('sets its words only where the drawing left the cells empty, and dims some of them', () => {
@@ -403,18 +723,59 @@ describe('the night', () => {
     expect(alphas.size).toBe(2)
   })
 
-  it('launches its rocket once, when it is first seen in motion, and says so', () => {
+  it('launches its rocket once, when it is first seen in motion, without a sound', () => {
     const scene = sceneOf('sky')
     const env = envOf('sky', WIDE, false, { still: false, t: 100 })
-    expect(scene.step?.(env) ?? []).toEqual([])
-    expect(scene.step?.({ ...env, t: 101 }) ?? []).toEqual([])
-    expect(scene.step?.({ ...env, t: 102.5 })).toEqual(['rocket'])
-    expect(scene.step?.({ ...env, t: 103 }) ?? []).toEqual([])
+    for (const t of [100, 101, 102.5, 103]) expect(scene.step?.({ ...env, t }) ?? []).toEqual([])
     const standing = render(scene, env)
     const gone = render(scene, { ...env, t: 130 })
     expect(gone).not.toEqual(standing)
     // the still always shows it standing
     resetSky()
     expect(scene.step?.(envOf('sky')) ?? []).toEqual([])
+  })
+
+  it('is the same sky at noon and at night, but for the moon in tonight\'s phase', () => {
+    const scene = sceneOf('sky')
+    const day = render(scene, envOf('sky'))
+    const night = render(scene, envOf('sky', WIDE, false, { night: true }))
+    const changed = day.map((row, i) => (row === night[i] ? -1 : i)).filter((i) => i >= 0)
+    expect(changed.length).toBeGreaterThan(2)
+    // small, and high up
+    expect(changed.length).toBeLessThan(16)
+    expect(Math.max(...changed) * 10).toBeLessThan(900 * 0.3)
+    // new moon on 6 January 2000, full half a month later
+    expect(moonPhase(new Date('2000-01-06T18:14:00Z'))).toBeCloseTo(0, 3)
+    expect(moonPhase(new Date('2000-01-21T12:35:00Z'))).toBeCloseTo(0.5, 2)
+    const phase = moonPhase(DATE)
+    expect(phase).toBeGreaterThanOrEqual(0)
+    expect(phase).toBeLessThan(1)
+  })
+})
+
+describe('the stills in the page', () => {
+  it('cuts a still into pieces that leave the empty paper out, and loses nothing', () => {
+    const rows = Array.from({ length: 64 }, (_, r) => (r < 16 ? ' '.repeat(40) + '|#|' : r < 40 ? '' : r < 48 ? '   wide and left' + ' '.repeat(30) + '|#|' : ' '.repeat(40) + '|#|'))
+    const cut = pieces(rows.join('\n'))
+    const back = rows.map(() => '')
+    for (const piece of cut) piece.lines.forEach((line, i) => (back[piece.row + i] = ' '.repeat(piece.col) + line))
+    expect(back.map((row) => row.trimEnd())).toEqual(rows.map((row) => row.trimEnd()))
+    // the blank band is gone, and the trunk alone is written without the paper left of it
+    expect(cut.some((piece) => piece.row >= 16 && piece.row < 40)).toBe(false)
+    expect(cut[0]).toMatchObject({ row: 0, col: 40 })
+    expect(cut.reduce((n, piece) => n + piece.lines.join('\n').length, 0)).toBeLessThan(rows.join('\n').length / 2)
+  })
+
+  it('gives a scene the page has no box for a section of its own, after the scene before it', () => {
+    const still: Still = { cols: 2, rows: 1, w: 6, h: 6, text: '##', labels: '', veil: null }
+    const scene = (id: string): SceneStill => ({ id, cell: 3, dark: false, height: { wide: '900px', narrow: '600px' }, wide: still, narrow: still })
+    const page = '<html><head></head><body><section class="scene"><div class="fig" data-scene="a"><!-- scene:a --></div></section><section class="scene"><div class="fig" data-scene="b"><!-- scene:b --></div></section></body></html>'
+    const html = injectScenes(page, [scene('a'), scene('way-b'), scene('b')])
+    const way = html.indexOf('<section class="scene way" aria-hidden="true">')
+    expect(way).toBeGreaterThan(html.indexOf('<div class="fig" data-scene="a">'))
+    expect(way).toBeLessThan(html.indexOf('<div class="fig" data-scene="b">'))
+    expect(html).toContain('<div class="fig" data-scene="way-b"><pre')
+    expect(html).toContain('[data-scene="way-b"]{--h:900px;--cell:3}')
+    expect(html).not.toContain('<!-- scene:')
   })
 })

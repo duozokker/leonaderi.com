@@ -71,29 +71,34 @@ EDUCATION
 2025-       TU Berlin, M.Sc. Information Systems Management
 2025        TU Darmstadt, first semester of the master's programme
 2021-2024   TU Darmstadt, B.Sc. Information Systems Management
+            One of the TU9, Germany's nine leading technical
+            universities.
 2025        FlashGen, the bachelor's thesis: flashcards made by AI.
-            Graded 1.0, the top mark. Open source. Two thousand
-            people used it at once in its first two days.
+            Graded 1.0, the top mark. Open source. More than a
+            thousand users; 82,000 views on Reddit.
             https://github.com/duozokker/Thesis-FlashGen
 
 
 AWARDS
 
-2021    Jugend forscht, Germany's national science competition for
-        young people: an award for a blockchain written at school.
+2020    Jugend forscht, Germany's science competition for young
+        people: second place, for a research paper on Bitcoin and
+        the blockchain written for it at school.
         https://github.com/duozokker/blockchain-facharbeit
 
 
 EARLIER
 
-At 9    Jailbroke an iPod. Then whole days on Cydia, writing tweaks.
-At 13   A Discord community: hundreds of members and a Patreon.
-        Where I learned to program.
-2019    DiscordWallet, a Bitcoin wallet bot for Discord. Thousands
-        used it.
+At 9    Jailbroke an iPod. Then whole days on Cydia, the jailbreak
+        app store, writing tweaks.
+At 13   A Discord server with a thousand members, when Discord was
+        new. I learned to program writing bots for it. A Patreon.
+2019    DiscordWallet, a Bitcoin wallet bot, on Discord servers
+        with more than 20,000 members.
         https://github.com/duozokker/DiscordWallet
-2020    Short videos. 15 million views a month, for months.
-        Sponsors paid.
+2022    TikTok, during the bachelor's. 60,000 followers in the
+        first two months; 15 million views a month, for months.
+        Brands came unasked.
 
 
 CONTACT

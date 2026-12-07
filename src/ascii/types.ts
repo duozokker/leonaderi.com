@@ -28,7 +28,7 @@ export type Env = {
   /** Seconds as a float for continuous motion. Does not advance when `still` is true. */
   readonly t: number
   readonly sun: Sun
-  /** True when the sun is below the horizon in Berlin: the paper is dark and the pointer is a lamp. */
+  /** True when the sun is below the horizon in Berlin. */
   readonly night: boolean
   /** Pointer in scene coordinates, or null when it is elsewhere. */
   readonly pointer: Point | null
@@ -38,11 +38,6 @@ export type Env = {
   readonly plates: Readonly<Record<string, CanvasImageSource | undefined>>
   /** True for the build-time still, for reduced motion and when motion is switched off. */
   readonly still: boolean
-  /**
-   * Height of the water that lies over the whole figure at a point of this scene (about -1..1, 0 when calm).
-   * The renderer already bends the characters by it; a scene may use it too (the Rhine). Absent in the still.
-   */
-  readonly wave?: (x: number, y: number) => number
 }
 
 /** A piece of real text laid over the characters: selectable, crisp, in the page's one typeface. */
@@ -106,9 +101,8 @@ export type Scene = {
   veil?(g: CanvasRenderingContext2D, env: Env): void
   labels?(env: Env): readonly Label[]
   /**
-   * Pointer input in scene coordinates. Return true to take the gesture (the renderer then redraws): on 'down'
-   * or on any later 'move'. From then on the pointer is captured, text is not selected and the page does not
-   * scroll until 'up' or 'cancel'. Until a scene takes it, scrolling and selecting behave as usual.
+   * Return true to redraw after input. In 'now', returning true on 'down' or during a subsequent 'move'
+   * also takes the gesture until 'up' or 'cancel'. Unclaimed input leaves scrolling and selection to the browser.
    */
   input?(event: PointerInput, env: Env): boolean
   /**

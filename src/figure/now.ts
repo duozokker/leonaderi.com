@@ -1,15 +1,14 @@
 /**
  * The great circle: a sign first, an instrument on a second look.
  * A bold double rim, nine vessels on a ring, three faint triangles between them, a centre.
- * Between the two rings of the rim sixty teeth step round, one a second; under the rim stand three years of
- * a scale on which one turn is twelve years, with a mark at today. The centre is a gnomon whose shadow
- * points away from the real sun.
+ * The rim carries a year scale and a ring of sixty teeth that steps once a second; the centre is a gnomon
+ * whose shadow points away from the real sun. When a product is pointed at, its mark rises in the middle.
  */
 
+import type { CircuitLayer, CircuitNode } from '../circuit/layer.ts'
 import type { Env, Label, PointerInput, Scene } from '../ascii/types.ts'
 import { type G, PAPER, TAU, clamp, disc, ink, line, mod, ring } from './ink.ts'
-import { type Circle, HEIGHT, ORBIT, type Rect, type Sheet, sheet, vesselRadius } from './sheet.ts'
-import { drawTrunk } from './tree.ts'
+import { type Circle, HEIGHT, ORBIT, type Rect, type Sheet, drawTrunk, openRing, sheet, vesselRadius } from './sheet.ts'
 
 /** The nine products, clockwise from the top. The order is part of the contract with the circuit. */
 export const SYMBOLS = ['Sb', 'Ar', 'A2', 'Md', 'Tr', 'Pb', 'Ba', 'Ks', 'Sv'] as const
@@ -39,9 +38,6 @@ const state = {
   stand: 0,
   held: false,
   second: 0,
-  sounds: [] as string[],
-  /** The vessel the pointer is near, for redrawing when that changes. */
-  near: -1,
 }
 
 /**
@@ -92,23 +88,21 @@ export function resetRing(): void {
   state.drag = null
   state.held = false
   state.stand = 0
-  state.sounds = []
-  state.near = -1
 }
 
 /* Geometry */
 
 type Parts = {
   c: Circle
-  /** Widths of the two rings of the rim, and the radius of the inner one. */
+  /** Widths of the two rim rings, and the radius of the inner one. */
   rimOuter: number
   rimInner: number
   inner: number
-  /** The band between the two rings, where the teeth stand: its inner and outer radius. */
-  bandFrom: number
-  bandTo: number
-  /** Width of a tooth along the rim. */
-  tooth: number
+  /** The teeth stand inward from the inner ring: where they begin, how long they are, how wide. */
+  toothFrom: number
+  toothLong: number
+  toothShort: number
+  toothWidth: number
   /** The ring the vessels sit on, and their radius. */
   orbit: number
   vessel: number
@@ -118,16 +112,18 @@ type Parts = {
 function parts(c: Circle, narrow: boolean): Parts {
   const r = c.r
   const rimOuter = Math.max(5, r * 0.021)
-  const rimInner = Math.max(3.6, r * 0.012)
-  const inner = r - Math.max(16, r * 0.064)
+  const band = Math.max(15, r * 0.054)
+  const rimInner = Math.max(3, r * 0.0085)
+  const inner = r - band
   return {
     c,
     rimOuter,
     rimInner,
     inner,
-    bandFrom: inner + rimInner / 2,
-    bandTo: r - rimOuter / 2,
-    tooth: Math.max(4.2, r * 0.024),
+    toothFrom: inner - rimInner / 2,
+    toothLong: Math.max(11, r * 0.082),
+    toothShort: Math.max(5, r * 0.03),
+    toothWidth: Math.max(3.6, r * 0.026),
     orbit: r * (narrow ? 0.6 : ORBIT),
     vessel: vesselRadius(r),
     centre: clamp(r * 0.085, 17, 46),
@@ -139,14 +135,7 @@ function vesselAt(p: Parts, i: number): { x: number; y: number } {
   return { x: p.c.x + Math.cos(a) * p.orbit, y: p.c.y + Math.sin(a) * p.orbit }
 }
 
-/**
- * The middle of the circle can be given to something else (the mark of the product being pointed at): while
- * `taken` is true the triangles, the centre ring and the gnomon are not drawn, and the disc `nowClear`
- * returns is empty paper.
- */
-export const centreStage = { taken: false }
-
-/** The disc inside the ring of vessels that nothing but the triangles and the centre ever touches. */
+/** The disc inside the ring of vessels that nothing but the triangles, the centre and a product's mark ever touches. */
 export function nowClear(env: Env): { x: number; y: number; r: number } {
   const p = parts(sheet('now', env).circle, env.narrow)
   return { x: p.c.x, y: p.c.y, r: p.orbit - p.vessel - Math.max(8, p.c.r * 0.02) }
@@ -171,11 +160,75 @@ function scaleAngle(date: Date): number {
   return (mod(year + part - SCALE_FROM, SCALE_YEARS) / SCALE_YEARS) * TAU - TAU / 4
 }
 
+/* The mark in the middle */
+
+/** The plate of a product's mark: a small rough stamp, `MARK_BLOCKS` blocks across. */
+const markPlate = (symbol: string): string => `mark-${symbol.toLowerCase()}`
+
+export const MARK_PLATES: readonly string[] = SYMBOLS.map(markPlate)
+
+/** A stamp is this many blocks across; a block is two characters wide and one high. */
+export const MARK_BLOCKS = 16
+/** Seconds a mark takes to surface, and to sink again. */
+const RISE = 0.2
+const SINK = 0.14
+
+/** The mark on show, how far it has surfaced (0 to 1), and whether it is still on its way. */
+const stage = { shown: null as string | null, level: 0, at: 0, busy: false }
+
+/** Moves the mark towards what `env.highlight` asks for. Safe to call more than once for the same moment. */
+function settle(env: Env): void {
+  const want = env.highlight !== null && (SYMBOLS as readonly string[]).includes(env.highlight) ? env.highlight : null
+  if (env.still) {
+    // No motion: the mark is there, or it is not.
+    stage.shown = want
+    stage.level = want ? 1 : 0
+    stage.busy = false
+    return
+  }
+  const dt = stage.busy ? clamp(env.t - stage.at, 0, 0.1) : 0
+  stage.at = env.t
+  if (stage.shown === want && want !== null) stage.level = Math.min(1, stage.level + dt / RISE)
+  else {
+    // Another mark, or none: the one on show sinks first.
+    stage.level = Math.max(0, stage.level - dt / SINK)
+    if (stage.level === 0) stage.shown = want
+  }
+  stage.busy = stage.shown !== want || stage.level !== (want ? 1 : 0)
+}
+
+/** Forgets the mark: for tests. */
+export function resetMark(): void {
+  stage.shown = null
+  stage.level = 0
+  stage.busy = false
+}
+
+/** The square a mark is stamped into: on the grid of the characters, so its blocks stay whole. */
+function markSquare(env: Env, p: Parts): { x: number; y: number; side: number } {
+  const block = env.cell * 2
+  const side = MARK_BLOCKS * block
+  return { x: Math.round((p.c.x - side / 2) / block) * block, y: Math.round((p.c.y - side / 2) / block) * block, side }
+}
+
+function drawMark(g: G, env: Env, p: Parts, symbol: string, level: number): void {
+  const image = env.plates[markPlate(symbol)]
+  if (!image) return
+  const at = markSquare(env, p)
+  g.save()
+  // Multiplied, not set: the renderer draws the whole scene once more, pale, as its shadow.
+  g.globalAlpha *= level
+  // Block by block: a stamp, not a picture.
+  g.imageSmoothingEnabled = false
+  g.drawImage(image, at.x, at.y, at.side, at.side)
+  g.restore()
+}
+
 /* Drawing */
 
-/** The years set under the rim, as steps of the scale, and where their numerals stand. */
+/** The quarters of the year scale carry numerals between the two rings. */
 function yearMarks(p: Parts): { year: number; angle: number; radius: number }[] {
-  const radius = p.inner - p.rimInner / 2 - 13
+  const radius = (p.c.r + p.inner) / 2
   return [3, 6, 9].map((k) => ({ year: SCALE_FROM + k, angle: (k / SCALE_YEARS) * TAU - TAU / 4, radius }))
 }
 
@@ -184,71 +237,57 @@ const within = (z: Rect | null, x: number, y: number, pad = 0): boolean =>
 
 /**
  * Draws the great circle of the sheet `s` (in the coordinates of whatever scene is drawing it: the top of
- * the rim reaches into the scene above `now`). `pointer` is in the same coordinates.
+ * the rim reaches into the scene above `now`).
  */
-export function drawGreatCircle(g: G, env: Env, s: Sheet, pointer: { x: number; y: number } | null): void {
+export function drawGreatCircle(g: G, env: Env, s: Sheet): void {
   const p = parts(s.circle, env.narrow)
   const { x, y, r } = p.c
   const turn = turnAt(env.second)
-  const quiet = s.nowZone
+  const rootDepth = p.rimOuter + 2
 
   g.lineCap = 'butt'
-  // The double rim. The trunk runs into the top of it.
+  // The double rim, opened at the top where the trunk runs into it.
   ring(g, x, y, r, p.rimOuter)
+  if (s.rooted && !env.narrow) openRing(g, s, y - r - rootDepth / 2, rootDepth)
   ring(g, x, y, p.inner, p.rimInner)
 
-  // Behind the text only the two rings run on.
-  g.save()
-  if (quiet) {
-    g.beginPath()
-    g.rect(x - r - 40, y - r - 40, r * 2 + 80, r * 2 + 80)
-    g.rect(quiet.x, quiet.y, quiet.w, quiet.h)
-    g.clip('evenodd')
+  // The year scale: a stud for each year between the two rings; the quarters carry numerals instead.
+  const mid = (r - p.rimOuter / 2 + p.inner + p.rimInner / 2) / 2
+  const depth = r - p.rimOuter / 2 - (p.inner + p.rimInner / 2)
+  for (let k = 1; k < SCALE_YEARS; k++) {
+    if (k % 3 === 0 && !env.narrow) continue
+    const a = (k / SCALE_YEARS) * TAU - TAU / 4
+    ring(g, x, y, mid, depth, 1, a - 3.2 / r, a + 3.2 / r)
   }
-  // Sixty teeth between the rings: a long one bridges the band, a short one stands on the inner ring.
-  const depth = p.bandTo - p.bandFrom
-  const half = p.tooth / 2
-  for (const long of [1, 0]) {
-    const length = long ? depth + 1 : depth * 0.4
-    const mid = p.bandFrom + length / 2 - 0.5
-    g.beginPath()
-    for (let i = 0; i < 60; i++) {
-      if (TEETH[i] !== long) continue
-      // Folded into one turn: the count of seconds is far too large an angle for an arc.
-      const a = (mod(i + turn, 60) / 60) * TAU - TAU / 4
-      g.moveTo(x + Math.cos(a - half / mid) * mid, y + Math.sin(a - half / mid) * mid)
-      g.arc(x, y, mid, a - half / mid, a + half / mid)
-    }
-    g.lineWidth = length
-    g.strokeStyle = ink(1)
-    g.stroke()
-  }
-  // Today on the scale: a wedge under the rim that points at it.
+  // Today on the scale: a block that fills the band.
   const today = scaleAngle(env.date)
-  const tip = p.inner - p.rimInner / 2 - 3
-  const base = tip - Math.max(13, r * 0.034)
-  const spread = Math.max(6, r * 0.015) / base
+  ring(g, x, y, mid, depth, 1, today - 11 / r, today + 11 / r)
+
+  // Sixty teeth, inward from the inner ring: blunt wedges, long or short.
   g.beginPath()
-  g.moveTo(x + Math.cos(today) * tip, y + Math.sin(today) * tip)
-  g.lineTo(x + Math.cos(today - spread) * base, y + Math.sin(today - spread) * base)
-  g.lineTo(x + Math.cos(today + spread) * base, y + Math.sin(today + spread) * base)
-  g.closePath()
+  for (let i = 0; i < 60; i++) {
+    // Folded into one turn: the count of seconds is a needlessly large angle.
+    const a = (mod(i + turn, 60) / 60) * TAU - TAU / 4
+    const cos = Math.cos(a)
+    const sin = Math.sin(a)
+    const to = p.toothFrom - (TEETH[i] ? p.toothLong : p.toothShort)
+    const w0 = p.toothWidth / 2
+    const w1 = w0 * 0.62
+    g.moveTo(x + cos * p.toothFrom - sin * w0, y + sin * p.toothFrom + cos * w0)
+    g.lineTo(x + cos * to - sin * w1, y + sin * to + cos * w1)
+    g.lineTo(x + cos * to + sin * w1, y + sin * to - cos * w1)
+    g.lineTo(x + cos * p.toothFrom + sin * w0, y + sin * p.toothFrom - cos * w0)
+    g.closePath()
+  }
   g.fillStyle = ink(1)
   g.fill()
-  g.restore()
-  if (quiet) {
-    // And there they stand back, so that the text over them stays easy to read.
-    g.fillStyle = 'rgba(255,255,255,0.5)'
-    g.fillRect(quiet.x, quiet.y, quiet.w, quiet.h)
-  }
 
   // The ring the vessels sit on.
   ring(g, x, y, p.orbit, Math.max(3.2, r * 0.0095))
 
   // Three triangles between the vessels, faint: whatever is wired across the circle must win against them.
-  // (Not on a phone: there the circle is small, and the wires need the room. And not while the middle is taken.)
-  const taken = centreStage.taken
-  for (let t = 0; t < (env.narrow || taken ? 0 : 3); t++) {
+  g.lineCap = 'butt'
+  for (let t = 0; t < 3; t++) {
     const strong = env.highlight !== null && SYMBOLS.indexOf(env.highlight as (typeof SYMBOLS)[number]) % 3 === t
     for (let k = 0; k < 3; k++) {
       const a = vesselAt(p, t + k * 3)
@@ -257,31 +296,37 @@ export function drawGreatCircle(g: G, env: Env, s: Sheet, pointer: { x: number; 
     }
   }
 
-  if (!taken) {
-    // The centre: a ring with a point in it, and outside the ring the shadow of the gnomon, a blade that
-    // points away from the sun and grows long when the sun is low.
-    const ringWidth = Math.max(3.4, r * 0.01)
-    disc(g, x, y, p.centre + ringWidth, PAPER)
+  // The centre: a ring and the gnomon. While a product's mark stands there, they step back for it.
+  const calm = stage.shown && env.plates[markPlate(stage.shown)] ? 1 - stage.level : 1
+  if (calm < 1) {
+    const at = markSquare(env, p)
+    g.fillStyle = PAPER
+    g.fillRect(at.x - 6, at.y - 6, at.side + 12, at.side + 12)
+  }
+  if (calm > 0.02) {
+    disc(g, x, y, p.centre + p.rimInner, PAPER)
+    ring(g, x, y, p.centre, Math.max(3.4, r * 0.01), calm)
+    // The gnomon's shadow: one wedge away from the sun, long when the sun is low.
+    const gnomon = Math.max(4.5, r * 0.017)
     if (!env.night && env.sun.el > 0.03) {
       const a = env.sun.az + Math.PI / 2
-      const from = p.centre + ringWidth / 2
-      const to = clamp(from + (r * 0.07) / Math.tan(env.sun.el), from + p.centre * 0.9, p.orbit - p.vessel - r * 0.06)
+      const reach = clamp((r * 0.085) / Math.tan(env.sun.el), p.centre * 1.9, p.orbit - p.vessel - r * 0.06)
       const cos = Math.cos(a)
       const sin = Math.sin(a)
-      const w0 = Math.max(4.5, r * 0.014)
-      const w1 = Math.max(1.6, r * 0.004)
+      const w0 = gnomon * 0.95
+      const w1 = Math.max(1.6, r * 0.005)
       g.beginPath()
-      g.moveTo(x + cos * from - sin * w0, y + sin * from + cos * w0)
-      g.lineTo(x + cos * to - sin * w1, y + sin * to + cos * w1)
-      g.lineTo(x + cos * to + sin * w1, y + sin * to - cos * w1)
-      g.lineTo(x + cos * from + sin * w0, y + sin * from - cos * w0)
+      g.moveTo(x - sin * w0, y + cos * w0)
+      g.lineTo(x + cos * reach - sin * w1, y + sin * reach + cos * w1)
+      g.lineTo(x + cos * reach + sin * w1, y + sin * reach - cos * w1)
+      g.lineTo(x + sin * w0, y - cos * w0)
       g.closePath()
-      g.fillStyle = ink(0.78)
+      g.fillStyle = ink(0.62 * calm)
       g.fill()
     }
-    ring(g, x, y, p.centre, ringWidth)
-    disc(g, x, y, Math.max(4.5, r * 0.017), ink(1))
+    disc(g, x, y, gnomon, ink(calm))
   }
+  if (calm < 1 && stage.shown) drawMark(g, env, p, stage.shown, stage.level)
 
   // The vessels: clear inside, for a label and for whatever the circuit draws around it.
   const width = Math.max(3, r * 0.008)
@@ -296,19 +341,6 @@ export function drawGreatCircle(g: G, env: Env, s: Sheet, pointer: { x: number; 
       const from = p.orbit + p.vessel + width * 3
       line(g, x + Math.cos(a) * from, y + Math.sin(a) * from, x + Math.cos(a) * (from + r * 0.05), y + Math.sin(a) * (from + r * 0.05), width * 1.6)
     }
-    // Near the pointer a vessel leans towards it: two arcs on that side.
-    if (pointer) {
-      const dx = pointer.x - v.x
-      const dy = pointer.y - v.y
-      const far = Math.hypot(dx, dy)
-      const range = p.vessel * 4.2
-      if (far < range && far > p.vessel) {
-        const a = Math.atan2(dy, dx)
-        const pull = 1 - far / range
-        ring(g, v.x, v.y, p.vessel + width * 2.6, width, 0.9, a - 0.2 - pull * 0.75, a + 0.2 + pull * 0.75)
-        if (pull > 0.45) ring(g, v.x, v.y, p.vessel + width * 5, width, 0.7, a - pull * 0.5, a + pull * 0.5)
-      }
-    }
   }
 }
 
@@ -316,7 +348,7 @@ export function drawGreatCircle(g: G, env: Env, s: Sheet, pointer: { x: number; 
 
 function overTeeth(p: Parts, px: number, py: number): boolean {
   const far = Math.hypot(px - p.c.x, py - p.c.y)
-  return far < p.c.r + 14 && far > p.inner - 14
+  return far < p.c.r + 14 && far > p.toothFrom - p.toothLong - 16
 }
 
 /** Pointer input for the circle `c`, in the coordinates `c` is given in. */
@@ -333,17 +365,8 @@ export function circleInput(event: PointerInput, env: Env, c: Circle, quiet: Rec
   }
   if (event.type === 'move') {
     const drag = state.drag
-    if (!drag) {
-      // Not a gesture of ours, but the vessels answer to the pointer: redraw when it comes near one.
-      let near = -1
-      for (let i = 0; i < 9; i++) {
-        const v = vesselAt(p, i)
-        if (Math.hypot(event.x - v.x, event.y - v.y) < p.vessel * 4.2) near = i
-      }
-      const changed = near !== state.near || near >= 0
-      state.near = near
-      return changed
-    }
+    // Nothing in the circle follows the pointer: without a hold on the ring a move is not ours.
+    if (!drag) return false
     let d = angle - drag.angle
     while (d > Math.PI) d -= TAU
     while (d < -Math.PI) d += TAU
@@ -353,33 +376,87 @@ export function circleInput(event: PointerInput, env: Env, c: Circle, quiet: Rec
     const target = Math.round((drag.turned / TAU) * 60)
     if (target === drag.moved) return true
     const step = target > drag.moved ? 1 : -1
-    for (let at = drag.moved; at !== target; at += step) {
-      state.sounds.push(`tick_${mod(drag.from + at, 3) + 1}`)
-      toothedRing.onCrank?.(step)
-    }
+    for (let at = drag.moved; at !== target; at += step) toothedRing.onCrank?.(step)
     drag.moved = target
     state.stand = drag.from + target
     return true
   }
-  // Up: let go. A ring that was moved runs the other way from now on.
+  // Up: let go. A ring that was moved runs the other way from now on (not when the browser took the gesture away).
   const drag = state.drag
   if (!drag) return false
   state.drag = null
-  if (drag.moved !== 0) {
-    state.dir = state.dir === 1 ? -1 : 1
-    state.sounds.push('clack')
-  }
+  if (drag.moved !== 0 && event.type === 'up') state.dir = state.dir === 1 ? -1 : 1
   if (!state.held) state.offset = state.stand - state.dir * env.second
   return true
 }
 
-/** Sounds the ring has made since the last call. */
-export function ringSounds(env: Env): string[] {
-  state.second = env.second
-  if (state.sounds.length === 0) return []
-  const out = state.sounds
-  state.sounds = []
-  return out
+/* The hidden circuit: wires between the vessels, drawn and kept by src/circuit. It lives in the great circle. */
+
+/** What plays the circuit's sounds: `playCircuitSounds` of src/circuit/sound.ts, never the stage's `play`. */
+type CircuitVoice = (names: readonly string[], awake: boolean) => unknown
+
+let layer: CircuitLayer | null = null
+let voice: CircuitVoice | null = null
+let wired = false
+/** The circuit's ticks the ring has already followed, and the moment the circuit was last touched. */
+const follow = { ticks: 0, stirred: -Infinity, pressed: false }
+
+/**
+ * The circuit exists in a browser only, and is fetched when the great circle is first drawn there: stills and
+ * tests draw the circle without it, unless one is given.
+ */
+function circuit(): CircuitLayer | null {
+  if (!wired) {
+    wired = true
+    if (typeof window !== 'undefined') {
+      void import('../circuit/index.ts').then(
+        (m) => useCircuit(m.createCircuit(), m.playCircuitSounds),
+        () => undefined,
+      )
+    }
+  }
+  return layer
+}
+
+/** Puts a circuit into the great circle (or takes it out with null): for tests. */
+export function useCircuit(next: CircuitLayer | null, sounds: CircuitVoice | null = null): void {
+  wired = true
+  layer = next
+  voice = next ? sounds : null
+  follow.ticks = next ? next.ticks : 0
+  follow.stirred = -Infinity
+  follow.pressed = false
+  // A tooth dragged by hand is a tick of the circuit; the ring has moved already, so it is not followed again.
+  toothedRing.onCrank = next
+    ? (step) => {
+        next.ringStep(step)
+        follow.ticks = next.ticks
+      }
+    : null
+  if (!next) toothedRing.release()
+}
+
+/** The ten points of the circuit in the `now` box: the centre, then the nine vessels. */
+function circuitNodes(env: Env): CircuitNode[] {
+  return nowNodes(env).map((node) => ({ ...node, symbol: node.symbol ?? '' }))
+}
+
+/**
+ * One frame of the circuit. While wires run, the ring leaves the seconds and steps a tooth with every tick.
+ * The circuit is not told where the pointer hovers: nothing on the sheet follows the pointer.
+ */
+function stepCircuit(env: Env): boolean {
+  const c = circuit()
+  if (!c) return false
+  const names = c.step({ ...env, pointer: null }, circuitNodes(env))
+  voice?.(names, c.awake)
+  if (c.awake && !env.still) {
+    toothedRing.hold()
+    if (c.ticks > follow.ticks) toothedRing.advance(c.ticks - follow.ticks)
+  } else toothedRing.release()
+  follow.ticks = c.ticks
+  // Running wires, a thread in the hand, and the moment after a touch all need more than a frame a second.
+  return !env.still && (c.awake || c.dragging || env.t - follow.stirred < 0.6)
 }
 
 /* The scene */
@@ -387,15 +464,20 @@ export function ringSounds(env: Env): string[] {
 /** Width of a letter of instrument lettering at 9px with the default spacing. */
 const LETTER = 9 * 0.6 + 1.4
 
-export const now: Scene = {
+export const now: Scene & { fps: number } = {
   id: 'now',
+  plates: MARK_PLATES,
+  // Raised while a mark surfaces or sinks, so that it does so smoothly; otherwise the scene steps with the seconds.
+  fps: 0,
   height: HEIGHT.now,
   draw(g, env) {
     const s = sheet('now', env)
     state.second = env.second
+    settle(env)
     const top = s.circle.y - s.circle.r
     if (s.rooted && top > 0) drawTrunk(g, s, 0, top + 2, [top])
-    drawGreatCircle(g, env, s, env.pointer)
+    drawGreatCircle(g, env, s)
+    circuit()?.draw(g, env, circuitNodes(env))
   },
   labels(env) {
     const s = sheet('now', env)
@@ -419,9 +501,25 @@ export const now: Scene = {
   },
   input(event, env) {
     const s = sheet('now', env)
+    const c = circuit()
+    if (c) {
+      // The circuit first: it takes a gesture only when it began on a vessel and has proved itself.
+      const nodes = circuitNodes(env)
+      if (event.type === 'down') follow.pressed = nodes.some((n) => Math.hypot(event.x - n.x, event.y - n.y) <= Math.max(n.r, 12) + 12)
+      if (follow.pressed) follow.stirred = env.t
+      if (c.input(event, env, nodes)) return true
+      // A press on a vessel that was not a drag: drawn again when it is let go, without taking the gesture.
+      if (event.type === 'up' && follow.pressed) {
+        follow.pressed = false
+        return true
+      }
+    }
     return circleInput(event, env, s.circle, s.nowZone)
   },
   step(env) {
-    return ringSounds(env)
+    state.second = env.second
+    settle(env)
+    const lively = stepCircuit(env)
+    now.fps = stage.busy || lively ? 30 : 0
   },
 }

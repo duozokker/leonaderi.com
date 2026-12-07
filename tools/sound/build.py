@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Build the site's two sound sprites and src/sound/palette.json.
+"""Build the site's sound sprite (public/sound/scene.mp3) and src/sound/palette.json.
 
     python3 -m venv /tmp/earshot-venv
     /tmp/earshot-venv/bin/pip install "earshot @ git+https://github.com/Leonxlnx/earshot" numpy scipy soundfile
     /tmp/earshot-venv/bin/python -I tools/sound/build.py --venv /tmp/earshot-venv [--keep out/]
 
-Two sources, both rendered from code; no audio file is downloaded:
-  - earshot (the owner's tool) renders the piano (its upright-piano model, played pp), the bell, the rocket and the
-    train; the same command gives the same take. Then plain edits: detuned strings, filters, a synthetic room.
-  - the clockwork (tick_1..3, clack, select, toggle) is modal synthesis written here: a few decaying inharmonic
-    partials of a small brass or steel part, excited by a short pulse, with a grain of contact noise.
+Rendered from code; no audio file is downloaded: earshot (the owner's tool) renders the piano (its upright-piano
+model, played pp), the bell and the rocket; the same command gives the same take. Then plain edits: detuned strings,
+filters, a synthetic room. (The interface clockwork and ui.wav are gone: reading the page is silent. The great
+circle's tones are synthesised in the browser, src/sound/tones.ts. The train was dropped: nothing played it.)
 
 Every level is baked into the files (gain 1 in the palette): what measure.py reports is what plays.
-Outputs: public/sound/ui.wav (16-bit PCM), public/sound/scene.mp3 and src/sound/palette.json.
+Outputs: public/sound/scene.mp3 and src/sound/palette.json.
 Needs ffmpeg with libmp3lame on PATH (or --ffmpeg).
 """
 from __future__ import annotations
@@ -36,7 +35,6 @@ from measure import measure  # noqa: E402
 
 SR = 32000
 MP3_KBPS = 80
-UI_LEAD, UI_GAP = 20, 40                       # ms: ui.wav is PCM, slices are exact
 SCENE_LEAD, SCENE_GAP, SCENE_MARGIN = 250, 300, 40  # ms: every scene slice carries 40 ms of silence either side
 PIANO_NOTE = dict(note='A3', hz=220.0)
 # the piano is three samples of the same chain; play('piano', { rate }) picks the nearest, so no note is moved by
@@ -139,83 +137,6 @@ def trim_tail(x: np.ndarray, below_db: float, fade_ms: float, sr: int = SR) -> n
 # ------------------------------------------------------------------------------------------- clockwork (modal)
 
 
-def strike(f1: float, ratios, taus_ms, amps_db, dur_ms: float, width_ms: float = 0.25, noise_db: float = -20,
-           noise_ms: float = 0.5, seed: int = 0, sr: int = SR) -> np.ndarray:
-    """one contact of a small metal part: partials f1 * ratio, each a decaying sine (tau ms, level dB), convolved
-    with a half-sine pulse of width_ms (a harder contact is a narrower pulse), plus a grain of high noise"""
-    n = int(sr * dur_ms / 1000)
-    t = np.arange(n) / sr
-    y = np.zeros(n)
-    for r, tau, a in zip(ratios, taus_ms, amps_db):
-        f = f1 * r
-        if f > 0.45 * sr:
-            continue
-        y += 10 ** (a / 20) * np.sin(2 * np.pi * f * t) * np.exp(-t / (tau / 1000))
-    w = max(2, int(sr * width_ms / 1000))
-    pulse = np.sin(np.pi * np.arange(w) / w)
-    y = signal.fftconvolve(y, pulse / pulse.sum())[:n]
-    rng = np.random.default_rng(seed)
-    grain = signal.sosfilt(sos('high', 3000, 2, sr), rng.standard_normal(n)) * np.exp(-t / (noise_ms / 1000))
-    y += grain * np.abs(y).max() * 10 ** (noise_db / 20)
-    return y
-
-
-def place(parts: list[tuple[float, np.ndarray]], dur_ms: float, sr: int = SR) -> np.ndarray:
-    """mix (start ms, samples) parts into one buffer"""
-    out = np.zeros(int(sr * dur_ms / 1000))
-    for at, p in parts:
-        i = int(sr * at / 1000)
-        m = min(len(p), len(out) - i)
-        out[i : i + m] += p[:m]
-    return out
-
-
-TOOTH = (1.0, 1.47, 2.09, 2.56, 3.21)          # partial ratios of a small plate-like part (inharmonic)
-
-
-def tick(variant: int) -> np.ndarray:
-    """one tooth of fine clockwork: a bright dry contact and, 2-3 ms later, a softer one (the tooth letting go);
-    a faint brass partial rings a little longer under it. The three variants differ in tuning, spacing and colour."""
-    f1, gap, ring_hz, seed = [(2650, 2.4, 3520.0, 1), (2760, 3.1, 3951.0, 2), (2560, 2.0, 3322.0, 3)][variant]
-    a = strike(f1, TOOTH, (3.2, 2.6, 2.0, 1.6, 1.2), (-2, 0, -2, -4, -6), 34, width_ms=0.09, noise_db=-14, seed=seed)
-    b = strike(f1 * 1.18, TOOTH, (2.0, 1.6, 1.3, 1.0, 0.8), (-2, 0, -3, -5, -7), 30, width_ms=0.1, noise_db=-16, seed=seed + 10)
-    ring = strike(ring_hz, (1.0, 2.71), (16, 6), (0, -8), 34, width_ms=0.3, noise_db=-60, seed=seed)
-    y = place([(0, a), (gap, 0.45 * b), (0, 0.10 * ring)], 36)
-    y = filt(y, hp=1200, lp=12000)
-    return fade(y, 0, 16)
-
-
-def clack() -> np.ndarray:
-    """a heavier latch falling into place: the pawl strikes (lower, longer), seats 13 ms later, and a darker brass
-    partial rings under it for a moment"""
-    a = strike(1180, TOOTH, (9, 6, 4, 3, 2), (0, -2, -4, -6, -8), 110, width_ms=0.35, noise_db=-14, seed=21)
-    b = strike(1620, TOOTH, (5, 4, 3, 2, 1.5), (0, -3, -5, -7, -9), 90, width_ms=0.3, noise_db=-16, seed=22)
-    body = strike(430, (1.0, 2.3), (7, 3), (0, -6), 90, width_ms=0.8, noise_db=-60, seed=23)
-    ring = strike(1975.5, (1.0, 2.76), (38, 10), (0, -9), 110, width_ms=0.4, noise_db=-60, seed=24)
-    y = place([(0, a), (13, 0.6 * b), (0, 0.35 * body), (0, 0.08 * ring)], 110)
-    y = filt(y, hp=280, lp=9000)
-    return fade(y, 0, 45)
-
-
-def select() -> np.ndarray:
-    """a link followed: a fine click and a small brass tine (E6) set ringing by it, short and faint"""
-    c = strike(2900, TOOTH, (2.8, 2.0, 1.6, 1.2, 0.9), (0, -3, -5, -7, -9), 40, width_ms=0.2, noise_db=-18, seed=31)
-    tine = strike(1318.5, (1.0, 2.756, 5.404), (55, 16, 6), (0, -10, -18), 170, width_ms=0.5, noise_db=-60, seed=32)
-    y = place([(0, c), (0.4, 0.22 * tine)], 170)
-    y = filt(y, hp=600, lp=10000)
-    return fade(y, 0, 90)
-
-
-def toggle() -> np.ndarray:
-    """a small switch flipped: click, then 17 ms later the lever's clack, a little lower and fuller"""
-    a = strike(3150, TOOTH, (2.5, 2.0, 1.5, 1.2, 0.9), (0, -3, -5, -7, -9), 40, width_ms=0.18, noise_db=-16, seed=41)
-    b = strike(1850, TOOTH, (6, 4.5, 3, 2.2, 1.6), (0, -2, -4, -6, -8), 60, width_ms=0.3, noise_db=-15, seed=42)
-    body = strike(620, (1.0,), (4,), (0,), 60, width_ms=0.8, noise_db=-60, seed=43)
-    y = place([(0, 0.7 * a), (17, b), (17, 0.25 * body)], 80)
-    y = filt(y, hp=450, lp=10000)
-    return fade(y, 0, 35)
-
-
 # --------------------------------------------------------------------------------------------- earshot sounds
 
 
@@ -257,15 +178,9 @@ def passby(x: np.ndarray, sr: int, hp: float, lp: float, fade_in: float, fade_ou
 
 
 # ------------------------------------------------------------------------------------------------- the palette
-# peak: the sample peak each sound is set to (dBFS). Everything sits at -14 dBFS or lower; the clockwork far below
-# the piano. gain 1 everywhere: the levels are in the files.
+# peak: the sample peak each sound is set to (dBFS). Everything sits at -14 dBFS or lower. gain 1 everywhere but
+# the rocket (played 6 dB down, under the bell): the levels are in the files.
 SOUNDS = {
-    'tick_1': dict(sprite='ui', peak=-30, make='synth', design='clockwork/tooth', recipe='tick(0): two contacts 2.4 ms apart, partials 2650 Hz x (1, 1.47, 2.09, 2.56, 3.21), tau 1-3 ms; faint A7 brass partial, tau 16 ms'),
-    'tick_2': dict(sprite='ui', peak=-31, make='synth', design='clockwork/tooth', recipe='tick(1): contacts 3.1 ms apart, partials from 2760 Hz; faint B7 partial'),
-    'tick_3': dict(sprite='ui', peak=-30.5, make='synth', design='clockwork/tooth', recipe='tick(2): contacts 2.0 ms apart, partials from 2560 Hz; faint G#7 partial'),
-    'clack': dict(sprite='ui', peak=-25, make='synth', design='clockwork/latch', recipe='clack(): pawl 1180 Hz partials tau 2-9 ms, seat 13 ms later at 1620 Hz, body 430 Hz, faint B6 partial tau 38 ms'),
-    'select': dict(sprite='ui', peak=-26, make='synth', design='clockwork/tine', recipe='select(): click from 2900 Hz, brass tine E6 (1318.5 Hz; x2.756, x5.404) tau 55 ms at -13 dB'),
-    'toggle': dict(sprite='ui', peak=-25, make='synth', design='clockwork/switch', recipe='toggle(): click from 3150 Hz, lever 17 ms later from 1850 Hz, body 620 Hz'),
     **{name: dict(sprite='scene', peak=-14, lufs=-31.3, design=f'note/felt_piano (upright, pp, {v["note"]})',
                   make=['--sound', 'note/felt_piano', '--pitch', v['note'], '--energy', '-1'], n=3, take=1,
                   edits='strings at 0, -4 and +5.5 cents (1 : 0.85 : 0.7), band 55-2800 Hz, 14 ms fade-in, room RT60 5.2/4.2/1.6 s, 32 ms pre-delay, wet +1.5 dB over dry, tail cut at -62 dB with a 1.4 s fade')
@@ -274,21 +189,14 @@ SOUNDS = {
                  edits='band 60-1400 Hz, 22 ms fade-in, room RT60 3.6/2.6/1.1 s, 70 ms pre-delay, wet +4 dB over dry, tail cut at -60 dB with a 1.5 s fade'),
     'rocket': dict(sprite='scene', peak=-19, design='recipe/rocket_soft', make=['--recipe', 'recipes/rocket_soft.json'], n=3, take=3,
                    edits='band 40-900 Hz, fade 300/900 ms'),
-    'train': dict(sprite='scene', peak=-22, design='recipe/train_far', make=['--recipe', 'recipes/train_far.json'], n=3, take=1,
-                  edits='band 110-1200 Hz, fade 600/900 ms'),
 }
-GAINS = {n: 1.0 for n in SOUNDS}
+GAINS = {n: (0.5 if n == 'rocket' else 1.0) for n in SOUNDS}
 LIMITS = {
-    'tick': dict(voices=2, cooldown_ms=45),      # hover ticks also keep the per-element and per-region cooldowns
-    'clack': dict(voices=1, cooldown_ms=120),
-    'select': dict(voices=1, cooldown_ms=0),     # select and toggle keep the 150 ms action cooldown
-    'toggle': dict(voices=1, cooldown_ms=0),
     'piano': dict(voices=6, cooldown_ms=250),   # the sky music schedules its notes (`when`), so it skips cooldowns
     'piano_low': dict(voices=6, cooldown_ms=250),
     'piano_high': dict(voices=6, cooldown_ms=250),
     'bell': dict(voices=1, cooldown_ms=4000),
     'rocket': dict(voices=1, cooldown_ms=4000),
-    'train': dict(voices=1, cooldown_ms=3000),
 }
 MASTER = 1.0
 
@@ -324,16 +232,10 @@ def main() -> None:
     clips: dict[str, np.ndarray] = {}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        synth = {'tick_1': lambda: tick(0), 'tick_2': lambda: tick(1), 'tick_3': lambda: tick(2),
-                 'clack': clack, 'select': select, 'toggle': toggle}
         for name, p in SOUNDS.items():
-            if p['make'] == 'synth':
-                y = synth[name]()
-            else:
-                x, sr = earshot(a.venv, work, name, p['make'], p['n'], p['take'])
-                y = {'piano': lambda: piano(x, sr), 'piano_low': lambda: piano(x, sr), 'piano_high': lambda: piano(x, sr), 'bell': lambda: bell(x, sr),
-                     'rocket': lambda: passby(x, sr, 40, 900, 300, 900),
-                     'train': lambda: passby(x, sr, 110, 1200, 600, 900)}[name]()
+            x, sr = earshot(a.venv, work, name, p['make'], p['n'], p['take'])
+            y = {'piano': lambda: piano(x, sr), 'piano_low': lambda: piano(x, sr), 'piano_high': lambda: piano(x, sr), 'bell': lambda: bell(x, sr),
+                 'rocket': lambda: passby(x, sr, 40, 900, 300, 900)}[name]()
             y = to_peak(y, p['peak'])
             if 'lufs' in p:                      # the piano samples: one loudness, the peak only a ceiling
                 y = y * 10 ** ((p['lufs'] - measure(y, SR)['lufs']) / 20)
@@ -341,14 +243,10 @@ def main() -> None:
             y[0] = y[-1] = 0.0
             clips[name] = y
 
-        ui_names = [n for n, p in SOUNDS.items() if p['sprite'] == 'ui']
-        sc_names = [n for n, p in SOUNDS.items() if p['sprite'] == 'scene']
-        ui, ui_map = lay_out(ui_names, clips, UI_LEAD, UI_GAP, 0)
-        sc, sc_map = lay_out(sc_names, clips, SCENE_LEAD, SCENE_GAP, SCENE_MARGIN)
+        sc, sc_map = lay_out(list(SOUNDS), clips, SCENE_LEAD, SCENE_GAP, SCENE_MARGIN)
 
         out = ROOT / 'public' / 'sound'
         out.mkdir(parents=True, exist_ok=True)
-        sf.write(out / 'ui.wav', ui, SR, subtype='PCM_16')
         tmp_wav = work / 'scene.wav'
         sf.write(tmp_wav, sc, SR, subtype='PCM_16')
         subprocess.run([ff, '-y', '-loglevel', 'error', '-i', str(tmp_wav), '-ac', '1', '-ar', str(SR), '-c:a', 'libmp3lame',
@@ -361,12 +259,11 @@ def main() -> None:
     report = {}
     for name, p in SOUNDS.items():
         m = measure(clips[name], SR)
-        made = (f'tools/sound/build.py {p["recipe"]}' if p['make'] == 'synth' else
-                ' '.join(['earshot', 'make', *p['make'], '--n', str(p['n']), '--mono', '-o', f'{name}.wav']) + f'   # take {p["take"]}')
+        made = ' '.join(['earshot', 'make', *p['make'], '--n', str(p['n']), '--mono', '-o', f'{name}.wav']) + f'   # take {p["take"]}'
         report[name] = dict(sprite=p['sprite'], design=p['design'], made=made,
                             **({'edits': p['edits']} if 'edits' in p else {}),
                             duration_ms=m['dur_ms'], peak_dbfs=m['peak_db'], lufs=m['lufs'], centroid_hz=m['centroid_hz'],
-                            slice_ms=(ui_map if p['sprite'] == 'ui' else sc_map)[name])
+                            slice_ms=sc_map[name])
         print(f'{name:8s} {m["dur_ms"]:7.1f} ms  peak {m["peak_db"]:6.1f}  {m["lufs"]:6.1f} LUFS  centroid {m["centroid_hz"]:5d} Hz')
 
     palette = {
@@ -375,8 +272,6 @@ def main() -> None:
         'piano_base': PIANO_NOTE,
         'piano_samples': PIANO_SAMPLES,
         'sprites': {
-            'ui': {'file': 'ui.wav', 'format': f'WAV, 16-bit PCM, {SR} Hz, mono', 'bytes': (out / 'ui.wav').stat().st_size,
-                   'duration_ms': round(len(ui) / SR * 1000), 'map': ui_map},
             'scene': {'file': 'scene.mp3', 'format': f'MP3, {MP3_KBPS} kbps CBR, {SR} Hz, mono', 'bytes': (out / 'scene.mp3').stat().st_size,
                       'duration_ms': round(len(sc) / SR * 1000),
                       'note': f'slices carry {SCENE_MARGIN} ms of silence either side; {SCENE_GAP} ms of silence between sounds',
@@ -387,7 +282,7 @@ def main() -> None:
         'sounds': report,
     }
     (ROOT / 'src' / 'sound' / 'palette.json').write_text(json.dumps(palette, indent=2) + '\n')
-    print('ui.wav', palette['sprites']['ui']['bytes'], 'bytes;', 'scene.mp3', palette['sprites']['scene']['bytes'], 'bytes')
+    print('scene.mp3', palette['sprites']['scene']['bytes'], 'bytes')
 
 
 if __name__ == '__main__':

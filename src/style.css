@@ -23,19 +23,9 @@
   --grey: #6b6b6b;
   --night: #09090a;
   --edge: 24px;
-  --shell: 1728px;
   --row: 24px; /* 15px / 1.6 */
 
   color-scheme: light;
-}
-
-/* Night over Berlin: the whole sheet turns over. */
-:root.night {
-  --paper: var(--night);
-  --ink: #ededed;
-  --grey: #8f8f8f;
-
-  color-scheme: dark;
 }
 
 *,
@@ -46,8 +36,13 @@
 
 html {
   background: var(--paper);
+  scrollbar-width: none;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body {
@@ -136,13 +131,6 @@ button:focus-visible {
   top: var(--edge);
 }
 
-/* The shell: as wide as a large window, with the figure running from edge to edge of it. */
-
-.shell {
-  max-width: var(--shell);
-  margin-inline: auto;
-}
-
 .scene {
   position: relative;
 }
@@ -218,11 +206,15 @@ button:focus-visible {
   color: var(--grey);
 }
 
-/* What a row knows beyond its line. Without scripts it stands under the row; with them (src/gloss.ts) it is
-   kept for readers who do not see, and written into the slot under the list when the row is asked. */
+/* What a row knows beyond its line. Without scripts it stands under the row. With them (src/gloss.ts) it is kept
+   for readers who do not see until the row is asked: in the city lists it is then laid on the sheet as a slip
+   beside the pointer; in the bottom block it is written into the slot under the list. */
 .rows .more,
 .works .more {
   grid-column: 2;
+}
+
+.more {
   color: var(--grey);
 }
 
@@ -237,6 +229,31 @@ button:focus-visible {
 
 .rows > li.open .when {
   color: var(--ink);
+}
+
+/* rows without a link of their own are reached by the keyboard too */
+.text [tabindex='0']:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* The slip: a scrap of the same paper laid on the sheet, the one thing allowed to lie over text and figure.
+   It comes and goes at once and never takes the pointer. */
+.slip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 10;
+  max-width: min(calc(36ch + 26px), calc(100vw - 32px));
+  padding: 8px 12px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.slip[hidden] {
+  display: none;
 }
 
 /* three lines are kept free, so the sheet does not move when one is written */
@@ -377,7 +394,7 @@ button:focus-visible {
   text-underline-offset: 2px;
 }
 
-/* The veil is paper laid over the characters: many greys from one <pre>, and the lamp at night. */
+/* The veil is paper laid over the characters: many greys from one <pre>. */
 .veil {
   position: absolute;
   left: 0;
@@ -392,8 +409,6 @@ button:focus-visible {
 /* Under the sheet */
 
 .under {
-  max-width: var(--shell);
-  margin-inline: auto;
   padding: var(--row) var(--edge) calc(var(--row) * 2 + env(safe-area-inset-bottom));
   color: var(--grey);
 }
@@ -436,7 +451,7 @@ button:focus-visible {
 /* The two small pages beside the sheet (the imprint and the 404 page) use .sheet and .block. */
 
 .sheet {
-  max-width: var(--shell);
+  max-width: 1728px;
   margin-inline: auto;
   padding-inline: var(--edge);
 }

@@ -1,18 +1,17 @@
 /**
- * The night above the sheet. The crown sits on its lower edge and the roots of the tree rise from it; where
- * a root ends it goes on as a line of words, and the axis goes on as a thread of signs into the core of a
- * galaxy made of words. Stars, one of which changes now and then, a rare shooting star, and a rocket that
- * rises once.
+ * The night above the sheet. The crown sits on its lower edge; above it the axis goes on as a thread of
+ * letters into the core of a galaxy made of words, and a few of the crown's rays go on as lines of words too.
+ * Stars, one of which changes now and then, a rare shooting star, a rocket that rises once,
+ * and after dark the moon in tonight's phase.
  *
- * The crown, the roots and the rocket are drawn as tone like everything else on the sheet. The words are set
+ * The crown, the rays and the rocket are drawn as tone like everything else on the sheet. The words are set
  * afterwards (`rewrite`) into the cells the tone left empty, and `veil` dims them to three greys.
  */
 
 import type { Env, Scene } from '../ascii/types.ts'
 import { type CellRect, type Field, hash2, makeField, meteor, meteorTail, renderField } from './galaxy.ts'
-import { type G, PAPER, TAU, clamp, ink, mod } from './ink.ts'
-import { HEIGHT, type Sheet, TEXT, sheet } from './sheet.ts'
-import { drawCrown, drawRoots, roots } from './tree.ts'
+import { type G, clamp, ink, mod } from './ink.ts'
+import { HEIGHT, type Sheet, TEXT, drawCrown, risingRays, sheet } from './sheet.ts'
 import { SKY_WORDS } from './words.ts'
 
 const SPACE = 32
@@ -22,23 +21,16 @@ const EPOCH = 42
 const state = {
   /** `env.t` when the scene was first seen in motion: the rocket counts from here. */
   arrived: null as number | null,
-  ignited: false,
-  sounds: [] as string[],
-  /** A star that was touched: its cell and when. */
-  touched: null as { cell: number; at: number } | null,
 }
 
-/** Forgets the rocket's flight and any touched star: for tests. */
+/** Forgets the rocket's flight: for tests. */
 export function resetSky(): void {
   state.arrived = null
-  state.ignited = false
-  state.sounds = []
-  state.touched = null
 }
 
 /* The galaxy */
 
-type Layout = { field: Field; s: Sheet; cols: number; rows: number; cw: number; ch: number; /** Cells the tree stands in. */ cover: Uint8Array }
+type Layout = { field: Field; s: Sheet; cols: number; rows: number; cw: number; ch: number }
 
 let layoutKey = ''
 let layout: Layout | null = null
@@ -70,16 +62,7 @@ function layoutFor(env: Env, cols: number, rows: number): Layout {
     fade: [0.5, 0.86],
     quiet,
   })
-  // The cells the crown and the roots stand in: no word is set there and nothing is dimmed.
-  const cover = new Uint8Array(cols * rows)
-  const mark = (x: number, y: number, r: number): void => {
-    for (let row = Math.max(0, Math.floor((y - r) / ch)); row <= Math.min(rows - 1, Math.floor((y + r) / ch)); row++) {
-      for (let col = Math.max(0, Math.floor((x - r) / cw)); col <= Math.min(cols - 1, Math.floor((x + r) / cw)); col++) cover[row * cols + col] = 1
-    }
-  }
-  mark(s.axis, s.crownY, s.crownR * BURST)
-  for (const t of roots(env, s)) for (let i = 0; i < t.x.length; i++) mark(t.x[i], t.y[i], t.half[i] + cw)
-  layout = { field, s, cols, rows, cw, ch, cover }
+  layout = { field, s, cols, rows, cw, ch }
   layoutKey = key
   return layout
 }
@@ -88,8 +71,8 @@ function layoutFor(env: Env, cols: number, rows: number): Layout {
 const LINE = SKY_WORDS.join('  ') + '  '
 /** What rises on the axis: the signs and the years, nothing that could be misread one letter under another. */
 const THREAD = 'Mz Da Be 2020 2021 2025 Sb Ar A2 Md Tr Pb Ba Ks Sv 2026 '
-/** The crown keeps this much night to itself, in radii of its seal. */
-const BURST = 2.9
+/** The crown's burst keeps this much night to itself, in radii of its seal. */
+const BURST = 5
 
 type Frame = { key: string; cols: number; rows: number; codes: Uint8Array; inks: Uint8Array }
 let frame: Frame | null = null
@@ -102,7 +85,7 @@ function put(f: Frame, col: number, row: number, code: number, level: number): v
 }
 
 function compose(env: Env, cols: number, rows: number): Frame {
-  const key = `${env.t}:${env.second}:${cols}:${rows}:${env.w}:${env.h}:${state.touched?.cell ?? -1}:${state.arrived ?? -1}`
+  const key = `${env.t}:${env.second}:${cols}:${rows}:${env.w}:${env.h}:${state.arrived ?? -1}:${env.night ? moonPhase(env.date).toFixed(3) : ''}`
   if (frame && frame.key === key) return frame
   const { field, s, cw, ch } = layoutFor(env, cols, rows)
   const n = cols * rows
@@ -113,52 +96,62 @@ function compose(env: Env, cols: number, rows: number): Frame {
   const t = env.t + EPOCH
   renderField(field, t, f.codes, f.inks)
 
-  // Where a root ends it goes on as a line of words, thinner with distance.
-  const { cover } = layoutFor(env, cols, rows)
-  const reach = Math.hypot(env.w, env.h) * 0.55
-  let k = 0
-  for (const root of roots(env, s)) {
-    if (root.fork) continue
-    k++
-    const last = root.x.length - 1
-    const sin = Math.sin(root.angle)
-    const cos = -Math.cos(root.angle)
+  // The crown's rays go on into the night as lines of words, thinner with distance.
+  const reach = Math.hypot(env.w, env.h)
+  const rising = risingRays()
+  const from = s.crownR * BURST
+  for (let k = 0; k < rising.length; k++) {
+    const phi = rising[k]
+    const sin = Math.sin(phi)
+    const cos = Math.cos(phi)
     const stride = Math.min(cw / Math.max(1e-6, Math.abs(sin)), ch / Math.max(1e-6, Math.abs(cos)))
     const drift = Math.floor(t * (0.5 + 0.4 * hash2(k, 5)))
     const offset = Math.floor(hash2(k, 6) * LINE.length)
-    // Read from left to right, whichever way the root points.
+    // Read from left to right, whichever way the ray points.
     const way = sin < 0 ? -1 : 1
-    for (let i = 0, d = 14; d < reach; i++, d += stride) {
-      const col = Math.floor((root.x[last] + sin * d) / cw)
-      const row = Math.floor((root.y[last] + cos * d) / ch)
-      if (row < 0 || row >= rows || col < 0 || col >= cols) break
+    for (let i = 0, d = from; d < reach; i++, d += stride) {
+      const col = Math.floor((s.axis + sin * d) / cw)
+      const row = Math.floor((s.crownY + cos * d) / ch)
+      if (row < 0 || col < 0 || col >= cols) break
       const index = way * (i - drift)
       const code = LINE.charCodeAt(mod(index + offset, LINE.length))
       if (code === SPACE) continue
-      const share = d / reach
-      // Whole stretches fall out, more of them far from the root.
-      if (hash2(k * 131 + Math.floor(index / 6), 7) < 0.08 + share * 0.9) continue
+      const share = (d - from) / (reach * 0.6)
+      // Whole stretches fall out, more of them far from the crown.
+      if (hash2(k * 131 + Math.floor(index / 6), 7) < 0.1 + share * 0.85) continue
       const j = row * cols + col
       if (field.core[j] + field.disc[j] > 0.45 || f.inks[j] === 3) continue
       put(f, col, row, code, share < 0.3 ? 2 : 1)
     }
   }
 
-  // Nothing is set into the tree or over the rocket.
-  for (let i = 0; i < n; i++) if (cover[i]) f.inks[i] = 0
+  // Nothing is set into the crown's burst or over the rocket.
+  const burst = s.crownR * BURST
+  for (let row = Math.max(0, Math.floor((s.crownY - burst) / ch)); row < rows; row++) {
+    const dy = (row + 0.5) * ch - s.crownY
+    const half = Math.sqrt(Math.max(0, burst * burst - dy * dy))
+    const to = Math.min(cols - 1, Math.floor((s.axis + half) / cw))
+    for (let col = Math.max(0, Math.ceil((s.axis - half) / cw)); col <= to; col++) f.inks[row * cols + col] = 0
+  }
   const r = rocket(env, s)
   if (r) {
-    const span = r.h * ROCKET_SPAN
-    const to = Math.min(cols - 1, Math.ceil((r.x + span) / cw))
+    const to = Math.min(cols - 1, Math.ceil((r.x + r.w / 2) / cw))
     for (let row = Math.max(0, Math.floor(r.top / ch) - 1); row < rows; row++) {
-      for (let col = Math.max(0, Math.floor((r.x - span) / cw) - 1); col <= to; col++) f.inks[row * cols + col] = 0
+      for (let col = Math.max(0, Math.floor((r.x - r.w / 2) / cw) - 1); col <= to; col++) f.inks[row * cols + col] = 0
+    }
+  }
+
+  if (env.night) {
+    const m = moonAt(env)
+    for (let row = Math.max(0, Math.floor((m.y - m.r) / ch) - 1); row <= Math.min(rows - 1, Math.floor((m.y + m.r) / ch) + 1); row++) {
+      for (let col = Math.max(0, Math.floor((m.x - m.r) / cw) - 2); col <= Math.min(cols - 1, Math.floor((m.x + m.r) / cw) + 2); col++) f.inks[row * cols + col] = 0
     }
   }
 
   // The axis goes on as a thread of signs and years rising into the core.
   const column = Math.floor(s.axis / cw)
   const top = Math.floor(field.shape.cy / ch)
-  const bottom = Math.floor((s.crownY - s.crownR * BURST) / ch) - 1
+  const bottom = Math.floor((s.crownY - s.crownR * 1.3) / ch)
   const rise = Math.floor(t * 1.5)
   for (let row = top; row <= bottom; row++) {
     const code = THREAD.charCodeAt(mod(row + rise, THREAD.length))
@@ -178,18 +171,6 @@ function compose(env: Env, cols: number, rows: number): Frame {
       const i = field.loose[Math.floor(hash2(slot, 11) * field.loose.length)]
       f.codes[i] = phase > 0.1 && phase < 0.26 ? 42 : 43
       f.inks[i] = 3
-    }
-    const touched = state.touched
-    if (touched && env.t - touched.at < 1.4 && touched.cell < n) {
-      const age = env.t - touched.at
-      f.codes[touched.cell] = 42
-      f.inks[touched.cell] = 3
-      if (age < 0.5) {
-        const col = touched.cell % cols
-        const row = (touched.cell - col) / cols
-        put(f, col - 1, row, 45, 2)
-        put(f, col + 1, row, 45, 2)
-      }
     }
   }
 
@@ -211,93 +192,102 @@ function compose(env: Env, cols: number, rows: number): Frame {
 
 /* The rocket */
 
-/** Where the rocket stands or flies: the tip of its nose, its height, and how hard it burns (0 to 1). */
-type Rocket = { x: number; top: number; h: number; burn: number }
+type Rocket = { x: number; top: number; w: number; h: number; burn: number }
 
-/** Half the width of the rocket over its fins, as a share of its height. */
-const ROCKET_SPAN = 0.2
+/** Size of the rocket plate in pixels. */
+const ROCKET = { w: 72, h: 391 }
 
 function rocket(env: Env, s: Sheet): Rocket | null {
-  const h = env.narrow ? clamp(env.h * 0.3, 150, 250) : clamp(env.h * 0.4, 250, 380)
-  // Left of the roots, under the text.
-  const x = env.narrow ? Math.max(h * 0.26, env.w * 0.14) : Math.min(Math.round(TEXT.wide * 0.72), s.axis - 520)
+  const h = env.narrow ? clamp(env.h * 0.36, 170, 300) : clamp(env.h * 0.5, 300, 500)
+  const w = (h * ROCKET.w) / ROCKET.h
+  const x = env.narrow ? Math.max(w * 0.9, env.w * 0.15) : (TEXT.wide + 28 + s.axis - s.crownR * 4.4) / 2
   const since = state.arrived === null || env.still ? 0 : env.t - state.arrived
   // It stands, then burns without moving, then climbs away.
   const burn = clamp((since - 2.2) / 1.3, 0, 1)
   const climb = Math.max(0, since - 3.5)
   const rise = 16 * climb * climb + 8 * climb
-  const top = env.h - h - rise
+  const top = env.h - h - 3 - rise
   if (top + h * 1.8 < 0) return null
-  return { x, top, h, burn }
+  return { x, top, w, h, burn }
 }
 
-/** A rocket as one would cut it in wood: a long nose, a waist, three fins. */
 function drawRocket(g: G, env: Env, r: Rocket): void {
-  const { x, top, h } = r
-  const w = h * 0.082
-  const at = (share: number): number => top + h * share
+  const image = env.plates.rocket
   if (r.burn > 0) {
     // The plume: three tapering tongues, the outer ones paler.
     const flicker = 0.86 + 0.14 * hash2(Math.floor(env.t * 9), 3)
-    const length = h * (0.2 + 0.7 * r.burn) * flicker
-    const y = at(0.93)
+    const length = r.h * (0.16 + 0.5 * r.burn) * flicker
+    const y = r.top + r.h - 2
     for (const [share, tone] of [[1, 0.3], [0.72, 0.55], [0.42, 0.95]] as const) {
       g.beginPath()
-      g.moveTo(x - w * 0.8 * share, y)
-      g.lineTo(x, y + length * share)
-      g.lineTo(x + w * 0.8 * share, y)
+      g.moveTo(r.x - r.w * 0.34 * share, y)
+      g.lineTo(r.x, y + length * share)
+      g.lineTo(r.x + r.w * 0.34 * share, y)
       g.closePath()
       g.fillStyle = ink(tone)
       g.fill()
     }
   }
-  g.fillStyle = ink(1)
-  // The fins, swept back, and the one that faces us.
-  const span = h * ROCKET_SPAN
-  for (const side of [-1, 1]) {
-    g.beginPath()
-    g.moveTo(x + side * w * 0.9, at(0.6))
-    g.quadraticCurveTo(x + side * w * 1.5, at(0.8), x + side * span, at(0.97))
-    g.lineTo(x + side * span, at(1))
-    g.lineTo(x + side * (span - w * 0.62), at(1))
-    g.quadraticCurveTo(x + side * w * 1.2, at(0.88), x + side * w * 0.66, at(0.84))
-    g.closePath()
-    g.fill()
+  if (image) {
+    g.save()
+    g.imageSmoothingEnabled = true
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(image, r.x - r.w / 2, r.top, r.w, r.h)
+    g.restore()
   }
-  // The body.
+}
+
+/* The moon */
+
+/** The share of the moon's cycle that has passed at `date`: 0 is new, 0.5 full. */
+export function moonPhase(date: Date): number {
+  const cycle = 29.530588853 * 86400000
+  return mod((date.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / cycle, 1)
+}
+
+function moonAt(env: Env): { x: number; y: number; r: number } {
+  return env.narrow ? { x: env.w * 0.82, y: env.h * 0.09, r: 20 } : { x: env.w * 0.86, y: env.h * 0.16, r: 27 }
+}
+
+/** The lit part of the moon, as it stands over Berlin: waxing it is lit from the right. */
+function drawMoon(g: G, env: Env): void {
+  const phase = moonPhase(env.date)
+  const waxing = phase < 0.5
+  // 1 at new moon, -1 at full: how far the edge of the shadow bulges into the lit half.
+  const bulge = Math.cos(phase * Math.PI * 2)
+  if (bulge > 0.96) return
+  const { x, y, r } = moonAt(env)
+  const side = waxing ? 1 : -1
   g.beginPath()
-  g.moveTo(x, at(0))
-  g.bezierCurveTo(x + w * 0.5, at(0.1), x + w, at(0.22), x + w, at(0.42))
-  g.bezierCurveTo(x + w, at(0.62), x + w * 0.86, at(0.78), x + w * 0.62, at(0.88))
-  g.lineTo(x + w * 0.74, at(0.93))
-  g.lineTo(x - w * 0.74, at(0.93))
-  g.lineTo(x - w * 0.62, at(0.88))
-  g.bezierCurveTo(x - w * 0.86, at(0.78), x - w, at(0.62), x - w, at(0.42))
-  g.bezierCurveTo(x - w, at(0.22), x - w * 0.5, at(0.1), x, at(0))
+  const n = 24
+  for (let i = 0; i <= n; i++) {
+    const a = -Math.PI / 2 + (i / n) * Math.PI
+    const px = x + side * Math.cos(a) * r
+    if (i === 0) g.moveTo(px, y + Math.sin(a) * r)
+    else g.lineTo(px, y + Math.sin(a) * r)
+  }
+  for (let i = n; i >= 0; i--) {
+    const a = -Math.PI / 2 + (i / n) * Math.PI
+    g.lineTo(x + side * Math.cos(a) * r * bulge, y + Math.sin(a) * r)
+  }
   g.closePath()
+  g.fillStyle = ink(1)
   g.fill()
-  g.fillRect(x - w * 0.16, at(0.7), w * 0.32, h * 0.3)
-  // Cut into it: a band under the nose, and a window.
-  g.fillStyle = PAPER
-  g.fillRect(x - w * 1.1, at(0.245), w * 2.2, Math.max(5, h * 0.022))
-  g.beginPath()
-  g.arc(x, at(0.4), w * 0.42, 0, TAU)
-  g.fill()
-  g.fillRect(x - w * 1.1, at(0.655), w * 2.2, Math.max(5, h * 0.018))
 }
 
 /* The scene */
 
 export const sky: Scene = {
   id: 'sky',
+  plates: ['rocket'],
   cell: 5,
   dark: true,
   fps: 12,
   height: HEIGHT.sky,
   draw(g, env) {
     const s = sheet('sky', env)
-    drawRoots(g, env, s)
-    drawCrown(g, s, 1.3)
+    drawCrown(g, s, 1.45)
+    if (env.night) drawMoon(g, env)
     const r = rocket(env, s)
     if (r) drawRocket(g, env, r)
   },
@@ -348,41 +338,8 @@ export const sky: Scene = {
       g.fill()
     }
   },
-  input(event, env) {
-    if (event.type !== 'down' || !layout) return false
-    // Touching a star makes it ring.
-    const { field, cols, rows, cw, ch } = layout
-    const col = Math.floor(event.x / cw)
-    const row = Math.floor(event.y / ch)
-    let best = -1
-    let bestFar = 3.5
-    for (let dr = -2; dr <= 2; dr++) {
-      for (let dc = -3; dc <= 3; dc++) {
-        const c = col + dc
-        const r = row + dr
-        if (c < 0 || c >= cols || r < 0 || r >= rows || !field.star[r * cols + c]) continue
-        const far = Math.hypot(dc, dr * 2)
-        if (far < bestFar) {
-          bestFar = far
-          best = r * cols + c
-        }
-      }
-    }
-    if (best < 0) return false
-    state.touched = { cell: best, at: env.t }
-    state.sounds.push('bell')
-    return false
-  },
   step(env) {
-    if (env.still) return
-    if (state.arrived === null) state.arrived = env.t
-    if (!state.ignited && env.t - state.arrived > 2.2) {
-      state.ignited = true
-      state.sounds.push('rocket')
-    }
-    if (state.sounds.length === 0) return
-    const out = state.sounds
-    state.sounds = []
-    return out
+    // The rocket's count begins when the sky is first seen in motion. It makes no sound.
+    if (!env.still && state.arrived === null) state.arrived = env.t
   },
 }

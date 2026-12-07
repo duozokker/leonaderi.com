@@ -1,14 +1,13 @@
+import { Boil, BOIL_HZ, breathEnded, nextBreath, startBreath, type Breath } from './boil.ts'
 import { labelsMarkup } from './labels.ts'
 import { cellOf, drawTone, drawVeil, gridOf, preText, toRows, type Surface } from './render.ts'
 import type { Env, Point, PointerInput, Scene, Sun } from './types.ts'
-import { createWaves, type Waves } from './waves.ts'
 
 /**
  * The renderer in the page. Every scene owns a figure box ([data-scene]) that already has its final height
  * (written by the build). The stage draws a scene only while its box is on screen: once a second, at the
- * scene's own fps when it asks for more, at 30 fps while water moves through it, and after input. The
- * characters go into one real <pre> per scene; labels lie over it; a veil canvas over both carries the
- * scene's greys and, at night, the lamp.
+ * scene's own fps when it asks for more, and after input. A separate clock varies the characters
+ * between draws. The characters go into one real <pre> per scene with labels and a veil over it.
  */
 
 export type StageOptions = {
@@ -20,26 +19,20 @@ export type StageOptions = {
   readonly play: (name: string) => boolean
   /** Below this width the page is laid out for phones. */
   readonly narrowBelow: number
-  /** Called whenever night begins or ends. */
-  readonly onNight?: (night: boolean) => void
 }
 
 export type Stage = {
-  /** Still: no time, no water; drawn once and again only when the visitor acts. */
+  /** Freezes scene motion and redraws only when needed. */
   setStill(still: boolean): void
   /** Highlights a row key in the scene with this id (null clears it). */
   setHighlight(scene: string, key: string | null): void
   readonly night: boolean
-  /** Milliseconds of the last tone-to-text pass (conversion, rewrite, writing the <pre>) and of the last draw. */
-  readonly timing: { convert: number; draw: number; frames: number }
+  /** Latest stage timings in milliseconds and counters for draws that write or vary the characters. */
+  readonly timing: { convert: number; draw: number; frames: number; boil: number; boilUpdates: number }
 }
 
-/** Water: frames per second, and the light of the lamp. */
-const WATER_FPS = 30
-const LAMP_RADIUS = 340
-/** How far the night dims the figure: ink at this fraction of paper (#ededed on #09090a gives about #3b3b3e). */
-const NIGHT_DIM = 0.78
-const PAPER_NIGHT = '#09090a'
+// Text nodes remain consecutive inside the one selectable <pre>.
+const ROWS_PER_TEXT = 16
 
 type Mount = {
   readonly scene: Scene
@@ -49,7 +42,7 @@ type Mount = {
   readonly tone: Surface
   readonly veilSource: Surface
   pre: HTMLPreElement | null
-  text: Text | null
+  text: Text[]
   labels: HTMLDivElement | null
   veil: HTMLCanvasElement | null
   veilG: CanvasRenderingContext2D | null
@@ -57,31 +50,18 @@ type Mount = {
   h: number
   pageTop: number
   cached: Uint8Array | null
-  bent: Uint8Array
   rows: string[]
-  waves: Waves | null
-  hasVeil: boolean
+  boil: Boil | null
   visible: boolean
   dirty: boolean
-  lampDirty: boolean
   nextTone: number
   /** The fps the next tick was planned with; when the scene changes it, the plan changes. */
   fps: number
   /** Key of the row (or label) pointed at in this scene's section, or null. */
   highlight: string | null
-  lastWave: number
-  lastText: string
   lastLabels: string
-  pointer: Point | null
   /** The pointer that went down on the box, and whether the scene took its gesture. */
   down: { id: number; taken: boolean; last: Point } | null
-}
-
-function rgb(color: string): [number, number, number] {
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color)?.[1]
-  if (!hex) return [252, 252, 252]
-  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex
-  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as [number, number, number]
 }
 
 function surface(): Surface {
@@ -94,16 +74,20 @@ function surface(): Surface {
 export function createStage(o: StageOptions): Stage {
   const narrowQuery = matchMedia(`(max-width: ${o.narrowBelow - 0.02}px)`)
   const plates: Record<string, CanvasImageSource | undefined> = {}
-  const timing = { convert: 0, draw: 0, frames: 0 }
+  const timing = { convert: 0, draw: 0, frames: 0, boil: 0, boilUpdates: 0 }
   let still = false
   let frozenT = 0
   let night = false
   let pageHeight = 0
   let raf = 0
   let timer = 0
+  let nextBoil = 0
+  let breathAt = nextBreath(tLive())
+  let breath: { mount: Mount; band: Breath } | null = null
   /** Advance of the <pre> font at its own size, measured; JetBrains Mono gives 6px at 10px. */
   let advance = 6
-  let client: { x: number; y: number } | null = null
+  let client: Point | null = null
+  let selectionStart: { mount: Mount; id: number } | null = null
 
   const mounts: Mount[] = []
   for (const scene of o.scenes) {
@@ -117,7 +101,7 @@ export function createStage(o: StageOptions): Stage {
       tone: surface(),
       veilSource: surface(),
       pre: null,
-      text: null,
+      text: [],
       labels: null,
       veil: null,
       veilG: null,
@@ -125,30 +109,28 @@ export function createStage(o: StageOptions): Stage {
       h: box.clientHeight,
       pageTop: 0,
       cached: null,
-      bent: new Uint8Array(0),
       rows: [],
-      waves: null,
-      hasVeil: false,
+      boil: null,
       visible: false,
       dirty: true,
-      lampDirty: false,
       nextTone: 0,
       fps: 0,
       highlight: null,
-      lastWave: 0,
-      lastText: '',
       lastLabels: '',
-      pointer: null,
       down: null,
     })
   }
 
   // ---------- the world
 
-  const t = (): number => (still ? frozenT : performance.now() / 1000)
+  function tLive(): number {
+    return performance.now() / 1000
+  }
+
+  const t = (): number => (still ? frozenT : tLive())
 
   function env(m: Mount, date: Date, sun: Sun): Env {
-    const waves = m.waves
+    const pointer = client ? toLocal(m, client) : null
     return {
       w: m.w,
       h: m.h,
@@ -161,11 +143,10 @@ export function createStage(o: StageOptions): Stage {
       t: t(),
       sun,
       night,
-      pointer: m.pointer,
+      pointer: pointer && inside(m, pointer) ? pointer : null,
       highlight: m.highlight,
       plates,
       still,
-      wave: waves ? (x, y) => waves.height(x, y) : () => 0,
     }
   }
 
@@ -177,13 +158,11 @@ export function createStage(o: StageOptions): Stage {
       if (w !== m.w || h !== m.h) {
         m.w = w
         m.h = h
-        m.waves = null
         m.dirty = true
         scalePre(m)
       }
       m.pageTop = top
       top += h
-      if (!m.waves && !still) m.waves = createWaves(m.w, m.h)
     }
     pageHeight = top
   }
@@ -217,8 +196,6 @@ export function createStage(o: StageOptions): Stage {
     const pre = document.createElement('pre')
     pre.className = 'ascii live'
     pre.setAttribute('aria-hidden', 'true')
-    const text = document.createTextNode('')
-    pre.append(text)
     const labels = document.createElement('div')
     labels.className = 'labels live'
     labels.setAttribute('aria-hidden', 'true')
@@ -227,7 +204,6 @@ export function createStage(o: StageOptions): Stage {
     veil.hidden = true
     m.box.append(pre, labels, veil)
     m.pre = pre
-    m.text = text
     m.labels = labels
     m.veil = veil
     m.veilG = veil.getContext('2d')
@@ -236,20 +212,24 @@ export function createStage(o: StageOptions): Stage {
 
   // ---------- drawing
 
-  function drawScene(m: Mount, date: Date, sun: Sun, tick: boolean): void {
+  function drawScene(m: Mount, date: Date, sun: Sun, boilTime: number | null): void {
+    if (!m.pre && holdsText(m)) {
+      held.add(m)
+      m.dirty = false
+      return
+    }
     goLive(m)
     const e = env(m, date, sun)
-    if (tick) {
-      const sounds = m.scene.step?.(e)
-      if (sounds) for (const name of sounds) o.play(name)
-    }
+    const sounds = m.scene.step?.(e)
+    if (sounds) for (const name of sounds) o.play(name)
     const start = performance.now()
-    m.cached = drawTone(m.scene, e, m.tone, m.cached ?? undefined)
-    m.hasVeil = drawVeil(m.scene, e, m.veilSource)
+    const tone = drawTone(m.scene, e, m.tone, m.cached ?? undefined)
+    m.cached = tone
+    const hasVeil = drawVeil(m.scene, e, m.veilSource)
     timing.draw = performance.now() - start
     m.dirty = false
-    m.lampDirty = true
-    write(m, e)
+    write(m, e, tone, boilTime)
+    paintVeil(m, hasVeil)
   }
 
   /** True while the visitor's selection reaches into this scene: its text must not change under it. */
@@ -258,25 +238,25 @@ export function createStage(o: StageOptions): Stage {
     return Boolean(selection && !selection.isCollapsed && selection.rangeCount && selection.containsNode(m.box, true))
   }
 
-  function write(m: Mount, e: Env): void {
-    if (!m.cached || !m.text || !m.labels) return
-    if (selected(m)) {
+  /** Keep the mouse-down anchor in place while the browser starts a text drag. */
+  function holdsText(m: Mount): boolean {
+    return selectionStart?.mount === m || selected(m)
+  }
+
+  function write(m: Mount, e: Env, tone: Uint8Array, boilTime: number | null): void {
+    if (!m.labels) return
+    if (holdsText(m)) {
       held.add(m)
       return
     }
     const start = performance.now()
-    let tone = m.cached
-    if (m.waves?.alive && !still) {
-      if (m.bent.length !== tone.length) m.bent = new Uint8Array(tone.length)
-      const { cols, rows } = gridOf(m.w, m.h, m.cell)
-      m.waves.refract(tone, cols, rows * 2, m.cell, m.bent)
-      tone = m.bent
-    }
     toRows(m.scene, e, tone, m.rows)
-    const text = preText(m.rows)
-    if (text !== m.lastText) {
-      m.text.data = text
-      m.lastText = text
+    if (still) writeText(m)
+    else {
+      m.boil ??= new Boil()
+      m.boil.sync(m.rows, gridOf(m.w, m.h, m.cell).cols, m.scene.rewrite ? tone : undefined)
+      if (boilTime === null) writeText(m)
+      else advanceBoil(m, boilTime, true)
     }
     const markup = labelsMarkup(m.scene.labels?.(e) ?? [], m.w, m.h, `${m.scene.id}-live`, m.highlight)
     if (markup !== m.lastLabels) {
@@ -287,18 +267,66 @@ export function createStage(o: StageOptions): Stage {
     timing.frames++
   }
 
+  function writeText(m: Mount, first = 0, last = m.rows.length): void {
+    for (let part = Math.floor(first / ROWS_PER_TEXT); part < Math.ceil(last / ROWS_PER_TEXT); part++) {
+      const start = part * ROWS_PER_TEXT
+      const end = Math.min(start + ROWS_PER_TEXT, m.rows.length)
+      const rows = m.boil ? m.boil.text(start, end) : preText(m.rows.slice(start, end))
+      const value = end < m.rows.length ? rows + '\n' : rows
+      const node = m.text[part]
+      if (!node) {
+        const text = document.createTextNode(value)
+        m.pre?.append(text)
+        m.text.push(text)
+      } else if (node.data !== value) {
+        node.data = value
+      }
+    }
+    const count = Math.ceil(m.rows.length / ROWS_PER_TEXT)
+    while (m.text.length > count) m.text.pop()?.remove()
+  }
+
+  function advanceBoil(m: Mount, time: number, full = false): void {
+    if (!m.boil) return
+    const start = performance.now()
+    const top = m.box.getBoundingClientRect().top
+    const height = m.cell * 2
+    const first = Math.max(0, Math.floor(-top / height))
+    const last = Math.min(m.rows.length, Math.ceil((innerHeight - top) / height))
+    if (first < last) m.boil.step(time, breath?.mount === m ? breath.band : undefined, first, last)
+    if (full) writeText(m)
+    else if (first < last) writeText(m, first, last)
+    timing.boil = performance.now() - start
+    timing.boilUpdates++
+  }
+
+  function boilTime(): number | null {
+    const time = t()
+    if (still || time < nextBoil) return null
+    // Skip missed ticks after a slow frame or a hidden tab.
+    nextBoil = (Math.floor(time * BOIL_HZ) + 1) / BOIL_HZ
+    if (breath && (!breath.mount.visible || breathEnded(breath.band, time))) breath = null
+    if (time >= breathAt) {
+      const visible = mounts.filter((m) => m.visible && m.boil && !holdsText(m))
+      const mount = visible[Math.floor(Math.random() * visible.length)]
+      if (mount) {
+        breath = { mount, band: startBreath(time) }
+        breathAt = nextBreath(time)
+      }
+    }
+    return time
+  }
+
   /**
    * The veil is opaque and blends with what lies under it: on dark paper it darkens (white leaves the
    * characters as they are, paper hides them), on light paper it lightens (black leaves them, paper hides them).
    * Empty paper therefore stays exactly paper, without the banding a translucent layer would give.
    */
-  function paintVeil(m: Mount): void {
-    m.lampDirty = false
+  function paintVeil(m: Mount, hasVeil: boolean): void {
     const veil = m.veil
     const g = m.veilG
     if (!veil || !g) return
-    const lamp = night && !m.scene.dark
-    if (!m.hasVeil && !lamp) {
+    if (!hasVeil) {
       veil.hidden = true
       return
     }
@@ -310,40 +338,21 @@ export function createStage(o: StageOptions): Stage {
     veil.style.width = `${cols * m.cell}px`
     veil.style.height = `${rows * 2 * m.cell}px`
     veil.hidden = false
-    const dark = m.scene.dark || night
-    const paper = dark ? PAPER_NIGHT : getComputedStyle(m.box).getPropertyValue('--paper').trim() || '#fcfcfc'
-    const [r, gr, b] = rgb(paper)
+    const dark = m.scene.dark
+    const paper = getComputedStyle(m.box).getPropertyValue('--paper').trim()
     veil.style.mixBlendMode = dark ? 'darken' : 'lighten'
     g.globalCompositeOperation = 'source-over'
     g.fillStyle = dark ? '#fff' : '#000'
     g.fillRect(0, 0, width, height)
-    if (m.hasVeil) {
-      // the scene's veil, black on transparent, turned into paper
-      const tint = m.veilSource
-      tint.g.save()
-      tint.g.setTransform(1, 0, 0, 1, 0, 0)
-      tint.g.globalCompositeOperation = 'source-in'
-      tint.g.fillStyle = paper
-      tint.g.fillRect(0, 0, width, height)
-      tint.g.restore()
-      g.drawImage(tint.canvas as HTMLCanvasElement, 0, 0)
-    }
-    if (lamp) {
-      const paperAt = (a: number): string => `rgba(${r},${gr},${b},${a})`
-      const local = client ? toLocal(m, client) : null
-      if (local) {
-        const x = local.x / m.cell
-        const y = local.y / m.cell
-        const gradient = g.createRadialGradient(x, y, 0, x, y, LAMP_RADIUS / m.cell)
-        gradient.addColorStop(0, paperAt(0))
-        gradient.addColorStop(0.45, paperAt(NIGHT_DIM * 0.45))
-        gradient.addColorStop(1, paperAt(NIGHT_DIM))
-        g.fillStyle = gradient
-      } else {
-        g.fillStyle = paperAt(NIGHT_DIM)
-      }
-      g.fillRect(0, 0, width, height)
-    }
+    // The scene's veil is black on transparent. Tint it to the scene's paper.
+    const tint = m.veilSource
+    tint.g.save()
+    tint.g.setTransform(1, 0, 0, 1, 0, 0)
+    tint.g.globalCompositeOperation = 'source-in'
+    tint.g.fillStyle = paper
+    tint.g.fillRect(0, 0, width, height)
+    tint.g.restore()
+    g.drawImage(tint.canvas as HTMLCanvasElement, 0, 0)
   }
 
   function frame(now: number): void {
@@ -354,22 +363,19 @@ export function createStage(o: StageOptions): Stage {
     if (isNight !== night) {
       night = isNight
       for (const m of mounts) m.dirty = true
-      o.onNight?.(night)
     }
+    const boil = boilTime()
     for (const m of mounts) {
       if (!m.visible) continue
       // a few ms early is on time: frames come every 16.7 ms
       const tick = !still && now >= m.nextTone - 4
-      const waving = Boolean(m.waves?.alive) && !still && now - m.lastWave >= 1000 / WATER_FPS - 4
       if (m.dirty || tick) {
-        if (waving) stepWaves(m, now)
-        drawScene(m, date, sun, tick || m.dirty)
+        drawScene(m, date, sun, boil)
         if (tick) m.nextTone = nextTone(m, now)
-      } else if (waving) {
-        stepWaves(m, now)
-        write(m, env(m, date, sun))
+      } else if (boil !== null) {
+        if (holdsText(m)) held.add(m)
+        else advanceBoil(m, boil)
       }
-      if (m.lampDirty) paintVeil(m)
       // fps is read afresh: a scene may raise it (in step or input) to keep itself running, and drop it to 0
       const fps = m.scene.fps ?? 0
       if (fps !== m.fps) {
@@ -378,12 +384,6 @@ export function createStage(o: StageOptions): Stage {
       }
     }
     schedule()
-  }
-
-  function stepWaves(m: Mount, now: number): void {
-    const steps = m.lastWave ? Math.min(3, Math.max(1, Math.round((now - m.lastWave) / (1000 / WATER_FPS)))) : 1
-    for (let i = 0; i < steps; i++) m.waves?.step()
-    m.lastWave = m.waves?.alive ? now : 0
   }
 
   function nextTone(m: Mount, now: number): number {
@@ -405,10 +405,8 @@ export function createStage(o: StageOptions): Stage {
     const now = performance.now()
     for (const m of mounts) {
       if (!m.visible) continue
-      if (m.dirty || m.lampDirty) soonest = 0
-      else if (!still) {
-        soonest = Math.min(soonest, m.waves?.alive ? m.lastWave + 1000 / WATER_FPS - now : m.nextTone - now)
-      }
+      if (m.dirty) soonest = 0
+      else if (!still) soonest = Math.min(soonest, m.nextTone - now, nextBoil * 1000 - now)
     }
     if (soonest === Infinity) return
     clearTimeout(timer)
@@ -426,7 +424,7 @@ export function createStage(o: StageOptions): Stage {
 
   // ---------- input
 
-  function toLocal(m: Mount, p: { x: number; y: number }): Point {
+  function toLocal(m: Mount, p: Point): Point {
     const r = m.box.getBoundingClientRect()
     return { x: p.x - r.left, y: p.y - r.top }
   }
@@ -436,62 +434,24 @@ export function createStage(o: StageOptions): Stage {
   function input(m: Mount, type: PointerInput['type'], p: Point, pointerType?: PointerInput['pointerType']): boolean {
     if (!m.scene.input) return false
     const date = o.clock()
-    const taken = m.scene.input({ type, x: p.x, y: p.y, pointerType }, env(m, date, o.sun(date)))
-    if (taken) redraw(m)
-    return taken
+    const result = m.scene.input({ type, x: p.x, y: p.y, pointerType }, env(m, date, o.sun(date)))
+    if (result) redraw(m)
+    return result === true && m.scene.id === 'now'
   }
 
-  /** The pointer moved (mouse, pen, or a finger, also while the page scrolls): water and lamp. */
-  function moved(x: number, y: number, last: { x: number; y: number } | null): void {
-    client = { x, y }
-    for (const m of mounts) {
-      if (!m.visible) continue
-      const p = toLocal(m, client)
-      m.pointer = inside(m, p) ? p : null
-      if (night && !m.scene.dark) m.lampDirty = true
-      if (still || !m.waves || !last || !m.pointer) continue
-      const distance = Math.hypot(x - last.x, y - last.y)
-      if (distance < 1) continue
-      // a slow hand barely ripples; a fast stroke sends a wave, never a splash
-      m.waves.poke(p.x, p.y, Math.min(1, distance / 45))
-    }
-    schedule()
+  const track = (e: PointerEvent): void => {
+    client = { x: e.clientX, y: e.clientY }
   }
-
-  let lastClient: { x: number; y: number } | null = null
-  addEventListener(
-    'pointermove',
-    (e) => {
-      if (e.pointerType === 'touch') return
-      moved(e.clientX, e.clientY, lastClient)
-      lastClient = { x: e.clientX, y: e.clientY }
-    },
-    { passive: true },
-  )
+  addEventListener('pointermove', track, { passive: true, capture: true })
+  addEventListener('pointerdown', track, { passive: true, capture: true })
   document.documentElement.addEventListener('pointerleave', () => {
     client = null
-    lastClient = null
-    for (const m of mounts) {
-      m.pointer = null
-      if (night) m.lampDirty = true
-    }
-    schedule()
   })
-  // fingers: touch events keep coming while the page scrolls, pointer events do not
-  let lastTouch: { x: number; y: number } | null = null
-  const touch = (e: TouchEvent): void => {
-    const f = e.touches[0]
-    if (!f) return
-    moved(f.clientX, f.clientY, e.type === 'touchstart' ? null : lastTouch)
-    lastTouch = { x: f.clientX, y: f.clientY }
+  const clearTouch = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') client = null
   }
-  addEventListener('touchstart', touch, { passive: true })
-  addEventListener('touchmove', touch, { passive: true })
-  addEventListener('scroll', () => {
-    // the boxes move under a resting pointer: the lamp follows the page
-    if (night && client) for (const m of mounts) if (m.visible && !m.scene.dark) m.lampDirty = true
-    schedule()
-  }, { passive: true })
+  addEventListener('pointerup', clearTouch, { passive: true })
+  addEventListener('pointercancel', clearTouch, { passive: true })
 
   for (const m of mounts) {
     if (!m.scene.input) continue
@@ -503,6 +463,7 @@ export function createStage(o: StageOptions): Stage {
     const claim = (e: PointerEvent): void => {
       if (!m.down || m.down.taken) return
       m.down.taken = true
+      if (selectionStart?.id === e.pointerId) selectionStart = null
       box.classList.add('held')
       document.documentElement.classList.add('holding')
       // a selection the first pixels of a mouse drag may have begun goes away
@@ -550,8 +511,8 @@ export function createStage(o: StageOptions): Stage {
       release()
       input(m, cancel ? 'cancel' : 'up', p, kind(e))
     }
-    box.addEventListener('pointerup', end)
-    box.addEventListener('pointercancel', end)
+    addEventListener('pointerup', end)
+    addEventListener('pointercancel', end)
     // the box lost its capture without an up (not the implicit capture of a child, handed over in claim)
     box.addEventListener('lostpointercapture', (e) => {
       if (e.target === box && m.down?.taken && m.down.id === e.pointerId) end(new PointerEvent('pointercancel', e))
@@ -610,14 +571,27 @@ export function createStage(o: StageOptions): Stage {
 
   // A selection freezes the characters it touches; once it is gone they catch up.
   const held = new Set<Mount>()
-  document.addEventListener('selectionchange', () => {
+  function releaseText(): void {
     for (const m of held) {
-      if (selected(m)) continue
+      if (holdsText(m)) continue
       held.delete(m)
       m.dirty = true
     }
     schedule()
-  })
+  }
+  document.addEventListener('selectionchange', releaseText)
+  for (const m of mounts) {
+    m.box.addEventListener('pointerdown', (e) => {
+      if (e.isPrimary && e.button === 0) selectionStart = { mount: m, id: e.pointerId }
+    }, { capture: true, passive: true })
+  }
+  const endSelection = (e: PointerEvent): void => {
+    if (selectionStart?.id !== e.pointerId) return
+    selectionStart = null
+    releaseText()
+  }
+  addEventListener('pointerup', endSelection, { passive: true })
+  addEventListener('pointercancel', endSelection, { passive: true })
 
   // ---------- what is on screen
 
@@ -631,7 +605,6 @@ export function createStage(o: StageOptions): Stage {
       }
       schedule()
     },
-    { rootMargin: '160px 0px' },
   )
   for (const m of mounts) seen.observe(m.box)
 
@@ -681,10 +654,10 @@ export function createStage(o: StageOptions): Stage {
       if (value === still) return
       still = value
       frozenT = performance.now() / 1000
-      for (const m of mounts) {
-        m.waves = still ? null : createWaves(m.w, m.h)
-        m.lastWave = 0
-      }
+      nextBoil = 0
+      breathAt = nextBreath(frozenT)
+      breath = null
+      if (still) for (const m of mounts) m.boil = null
       redraw()
     },
     setHighlight(scene, key) {

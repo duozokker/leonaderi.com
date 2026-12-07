@@ -2,9 +2,12 @@ import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import palette from '../src/sound/palette.json'
-import { SOUND_NAMES, paletteOptions, pentatonic, pianoSample, semitones } from '../src/sound/index.ts'
+import { RING_NAMES, SOUND_NAMES, paletteOptions, pianoSample, resolveName, semitones } from '../src/sound/index.ts'
 import {
   BITTER,
+  ENTRY,
+  FIRST_MAX,
+  FIRST_MIN,
   GAIN_CEILING,
   HIGHEST,
   LOW,
@@ -13,54 +16,77 @@ import {
   REST_MIN,
   createAmbient,
   createComposer,
+  entryGain,
   mulberry32,
   pitchSet,
 } from '../src/sound/ambient.ts'
+import { PENDING_MS, PRESS_MS, createEngine, createGate, familyOf, readPref, writePref, type EngineOptions } from '../src/sound/engine.ts'
 import {
-  createCooldowns,
-  createUiSound,
-  familyOf,
-  pickVariant,
-  readPref,
-  roleOf,
-  variantsByRole,
-  writePref,
-  type UiSoundOptions,
-} from '../src/sound/ui-sound.ts'
+  AMBIENT_FADE_IN,
+  AMBIENT_FADE_OUT,
+  SKY_DWELL_MS,
+  SKY_FILL,
+  SKY_LEAVE,
+  createSkyGate,
+  skyFill,
+} from '../src/sound/sky-gate.ts'
+import { STONE_MS, TONES, envelope, envelopeAt, fadeCurve, partialAmps } from '../src/sound/tones.ts'
+import { createCircuitVoice } from '../src/circuit/sound.ts'
+
 const root = resolve(import.meta.dirname, '..')
 type Sprite = { file: string; bytes: number; duration_ms: number; map: Record<string, number[]> }
 const sprites = palette.sprites as unknown as Record<string, Sprite>
-
-/** duration in ms of a PCM WAV file, read from its chunks */
-function wavDurationMs(buf: Buffer): number {
-  const rate = buf.readUInt32LE(24)
-  const blockAlign = buf.readUInt16LE(32)
-  for (let i = 12; i + 8 <= buf.length; ) {
-    const id = buf.toString('ascii', i, i + 4)
-    const size = buf.readUInt32LE(i + 4)
-    if (id === 'data') return (size / blockAlign / rate) * 1000
-    i += 8 + size + (size % 2)
-  }
-  throw new Error('no data chunk')
-}
-
 type Measured = { duration_ms: number; peak_dbfs: number; lufs: number; centroid_hz: number; made: string; design: string }
 const sounds = palette.sounds as unknown as Record<string, Measured>
-const PIANO_SAMPLES = ['piano_low', 'piano_high']
-const SLICES = [...SOUND_NAMES, ...PIANO_SAMPLES].sort()
+const gains = palette.gains as Record<string, number>
+const SLICES = ['bell', 'piano', 'piano_high', 'piano_low', 'rocket']
+const db = (x: number): number => 20 * Math.log10(x)
+
+describe('what may sound', () => {
+  it('is five sounds: the ring, the circuit waking, the bell, the rocket, and the piano of the sky music', () => {
+    expect([...SOUND_NAMES].sort()).toEqual(['bell', 'piano', 'rocket', 'stone', 'wake'])
+    // nothing of the old interface layer is left
+    for (const name of ['tick', 'select', 'toggle', 'train', 'chime']) expect(resolveName(name), name).toBeUndefined()
+    expect(resolveName('select')).toBeUndefined()
+  })
+
+  it("plays the ring's old names (tick_1..3 on a tooth, clack on letting go) as one stone", () => {
+    for (const n of ['tick_1', 'tick_2', 'tick_3', 'clack']) expect(resolveName(n), n).toBe('stone')
+    expect(Object.keys(RING_NAMES).sort()).toEqual(['clack', 'tick_1', 'tick_2', 'tick_3'])
+    expect(resolveName('bell')).toBe('bell') // the cathedral's name stays
+  })
+
+  it('wires no sound to reading: no hover, no link or button click, no city coming into view', () => {
+    const main = readFileSync(resolve(root, 'src/main.ts'), 'utf8')
+    expect(main).not.toMatch(/pointerover|pointerenter|mouseover|mouseenter/)
+    expect(main).not.toMatch(/play\(\s*['"`](tick|select|toggle|piano|clack)/)
+    expect(main).not.toMatch(/pentatonic|CITIES|arrived/)
+    expect(main).not.toMatch(/addEventListener\(\s*['"]click/)
+    const engine = readFileSync(resolve(root, 'src/sound/engine.ts'), 'utf8')
+    expect(engine).not.toMatch(/pointerenter|data-sound~=/)
+    const html = readFileSync(resolve(root, 'index.html'), 'utf8')
+    expect(html).not.toMatch(/data-sound="/)
+  })
+
+  it('starts the sky music through the gate, with no timer or threshold of its own', () => {
+    const main = readFileSync(resolve(root, 'src/main.ts'), 'utf8')
+    expect(main).toMatch(/createSkyGate\(\{ start: sound\.startAmbient, stop: sound\.stopAmbient \}\)/)
+    expect(main).not.toMatch(/0\.6\b|4000/)
+  })
+})
 
 describe('palette', () => {
-  it('has a slice and a gain for every sound name (and the two extra piano samples), and nothing else', () => {
+  it('has a slice and a gain for every sampled sound (and the two extra piano samples), and nothing else', () => {
     const slices = new Set(Object.values(sprites).flatMap((s) => Object.keys(s.map)))
     expect([...slices].sort()).toEqual(SLICES)
+    expect(Object.keys(sprites)).toEqual(['scene']) // ui.wav is gone
     for (const name of SLICES) {
-      const gain = (palette.gains as Record<string, number>)[name]
-      expect(gain, name).toBeGreaterThan(0)
-      expect(gain, name).toBeLessThanOrEqual(1)
+      expect(gains[name], name).toBeGreaterThan(0)
+      expect(gains[name], name).toBeLessThanOrEqual(1)
       expect(sounds[name], name).toBeDefined()
     }
-    expect(Object.keys(palette.gains).sort()).toEqual(SLICES)
-    expect(Object.keys(palette.piano_samples).sort()).toEqual(['piano', ...PIANO_SAMPLES].sort())
+    expect(Object.keys(gains).sort()).toEqual(SLICES)
+    expect(Object.keys(palette.piano_samples).sort()).toEqual(['piano', 'piano_high', 'piano_low'])
   })
 
   it('keeps every slice inside its sprite, in order, without overlap', () => {
@@ -77,17 +103,13 @@ describe('palette', () => {
     }
   })
 
-  it('matches the files on disk and the byte budget', () => {
-    const ui = sprites.ui!
+  it('matches the file on disk and the byte budget', () => {
     const scene = sprites.scene!
-    const uiFile = readFileSync(resolve(root, 'public/sound', ui.file))
-    expect(uiFile.length).toBe(ui.bytes)
-    expect(Math.abs(wavDurationMs(uiFile) - ui.duration_ms)).toBeLessThan(2)
     expect(statSync(resolve(root, 'public/sound', scene.file)).size).toBe(scene.bytes)
-    expect(ui.bytes).toBeLessThan(80_000)
-    expect(ui.bytes + scene.bytes).toBeLessThan(600_000)
+    expect(scene.bytes).toBeLessThan(400_000)
     // 80 kbps CBR, so the file length says how long it is (within an MP3 frame or two)
     expect(Math.abs((scene.bytes * 8) / 80 - scene.duration_ms)).toBeLessThan(150)
+    expect(() => statSync(resolve(root, 'public/sound/ui.wav'))).toThrow()
   })
 
   it('keeps 150 ms of silence between scene sounds, so MP3 padding cannot bleed', () => {
@@ -101,16 +123,13 @@ describe('palette', () => {
   it('records how every sound was made', () => {
     for (const name of SLICES) {
       expect(sounds[name]!.design, name).toMatch(/\//)
-      expect(sounds[name]!.made, name).toMatch(/^(earshot make |tools\/sound\/build\.py )/)
+      expect(sounds[name]!.made, name).toMatch(/^earshot make /)
     }
   })
 
   it('lasts as long as it should', () => {
     const d = (n: string) => sounds[n]!.duration_ms
-    for (const n of ['tick_1', 'tick_2', 'tick_3']) expect(d(n)).toBeLessThanOrEqual(40)
-    expect(d('clack')).toBeLessThanOrEqual(120)
-    for (const n of ['select', 'toggle']) expect(d(n)).toBeLessThanOrEqual(180)
-    for (const n of ['piano', ...PIANO_SAMPLES]) {
+    for (const n of ['piano', 'piano_low', 'piano_high']) {
       expect(d(n), n).toBeGreaterThanOrEqual(5000)
       expect(d(n), n).toBeLessThanOrEqual(8000)
     }
@@ -118,60 +137,185 @@ describe('palette', () => {
     expect(d('bell')).toBeLessThanOrEqual(7000)
     expect(d('rocket')).toBeGreaterThanOrEqual(2500)
     expect(d('rocket')).toBeLessThanOrEqual(4000)
-    expect(d('train')).toBeGreaterThanOrEqual(3000)
-    expect(d('train')).toBeLessThanOrEqual(5000)
   })
 
-  it('is quiet: nothing peaks above -12 dBFS, the ticks sit far under the piano, the pianos match', () => {
+  it('is quiet: nothing peaks above -12 dBFS, the rocket plays under the bell, the pianos match', () => {
     for (const name of SLICES) expect(sounds[name]!.peak_dbfs, name).toBeLessThanOrEqual(-12)
-    for (const n of ['tick_1', 'tick_2', 'tick_3']) {
-      expect(sounds[n]!.peak_dbfs, n).toBeLessThanOrEqual(sounds.piano!.peak_dbfs - 12)
-      expect(sounds[n]!.lufs, n).toBeLessThanOrEqual(sounds.piano!.lufs - 20)
-      expect(sounds[n]!.centroid_hz, n).toBeGreaterThan(2500) // bright, metallic
+    const played = (n: string) => sounds[n]!.peak_dbfs + db(gains[n]!)
+    expect(played('rocket')).toBeLessThanOrEqual(played('bell') - 6)
+    expect(sounds.rocket!.lufs + db(gains.rocket!)).toBeLessThanOrEqual(sounds.bell!.lufs - 6)
+    for (const n of ['piano_low', 'piano_high']) expect(Math.abs(sounds[n]!.lufs - sounds.piano!.lufs), n).toBeLessThanOrEqual(1)
+    // the sky music's loudest note stays under the bell
+    expect(sounds.piano_high!.peak_dbfs + db(GAIN_CEILING)).toBeLessThan(sounds.bell!.peak_dbfs - 6)
+  })
+})
+
+describe('the circle\'s tones', () => {
+  it('rise slowly from silence and end in silence, without an edge', () => {
+    for (const [name, r] of Object.entries(TONES)) {
+      const e = envelope(r)
+      expect(e[0], name).toBe(0)
+      expect(e[e.length - 1], name).toBe(0)
+      expect(Math.max(...e), name).toBeLessThanOrEqual(1)
+      // no step between neighbouring points bigger than a smooth rise allows
+      let jump = 0
+      for (let i = 1; i < e.length; i++) jump = Math.max(jump, Math.abs(e[i]! - e[i - 1]!))
+      expect(jump, name).toBeLessThan(0.05)
+      // 10% to 90% of the rise takes more than half the attack
+      const t10 = (r.attack * 2 * Math.asin(Math.sqrt(0.1))) / Math.PI
+      const t90 = (r.attack * 2 * Math.asin(Math.sqrt(0.9))) / Math.PI
+      expect(envelopeAt(r, t10)).toBeCloseTo(0.1, 5)
+      expect(envelopeAt(r, t90)).toBeCloseTo(0.9, 5)
+      expect(t90 - t10, name).toBeGreaterThan(r.attack / 2)
     }
-    for (const n of PIANO_SAMPLES) expect(Math.abs(sounds[n]!.lufs - sounds.piano!.lufs), n).toBeLessThanOrEqual(1)
+    expect(TONES.stone.attack).toBeGreaterThanOrEqual(0.06) // a slow attack: not a click
+    expect(TONES.wake.attack).toBeGreaterThan(TONES.stone.attack)
+  })
+
+  it('are low, soft and short (stone), fuller and longer (wake), under a low-pass', () => {
+    expect(TONES.stone.hz).toBeLessThan(200)
+    expect(TONES.stone.duration).toBeLessThanOrEqual(1.5)
+    expect(TONES.wake.duration).toBeGreaterThan(TONES.stone.duration * 3)
+    expect(TONES.wake.partials.length).toBeGreaterThan(TONES.stone.partials.length)
+    for (const r of Object.values(TONES)) {
+      expect(r.lowpass).toBeLessThanOrEqual(1200)
+      for (const p of r.partials) expect(p.db).toBeLessThanOrEqual(0)
+      expect(r.partials.some((p) => p.spread > 0)).toBe(true) // detuned pairs: it beats, it breathes
+    }
+  })
+
+  it('stay far under the bell: everything in phase at the top of the envelope is the most they can reach', () => {
+    for (const [name, r] of Object.entries(TONES)) {
+      const sum = r.partials.reduce((s, p, i) => s + partialAmps(r)[i]! * (p.spread ? 2 : 1), 0)
+      expect(db(sum), name).toBeCloseTo(r.peak, 6)
+    }
+    expect(TONES.stone.peak).toBeLessThanOrEqual(sounds.bell!.peak_dbfs - 12)
+    expect(TONES.wake.peak).toBeLessThanOrEqual(sounds.bell!.peak_dbfs - 6)
+    expect(TONES.stone.peak).toBeLessThan(TONES.wake.peak)
+    expect(STONE_MS).toBe(700)
+  })
+})
+
+describe('fades', () => {
+  it('fade in from silence as the square of time, and out along a cosine, both ending where they should', () => {
+    const up = fadeCurve(0, 1, AMBIENT_FADE_IN)
+    expect(up[0]).toBe(0)
+    expect(up[up.length - 1]).toBeCloseTo(1, 6)
+    // two seconds into the ten: under -25 dB
+    expect(db(up[Math.round((up.length - 1) * 0.2)]!)).toBeLessThan(-25)
+    for (let i = 1; i < up.length; i++) expect(up[i]!).toBeGreaterThanOrEqual(up[i - 1]!)
+    const down = fadeCurve(0.7, 0, AMBIENT_FADE_OUT)
+    expect(down[0]).toBeCloseTo(0.7, 6)
+    expect(down[down.length - 1]).toBeCloseTo(0, 6)
+    for (let i = 1; i < down.length; i++) expect(down[i]!).toBeLessThanOrEqual(down[i - 1]!)
+    expect(AMBIENT_FADE_IN).toBe(10)
+    expect(AMBIENT_FADE_OUT).toBe(3)
+  })
+})
+
+describe('the sky gate', () => {
+  function clock() {
+    let t = 0
+    let id = 0
+    const q = new Map<number, { at: number; fn: () => void }>()
+    return {
+      setTimeout: (fn: () => void, ms: number) => (q.set(++id, { at: t + ms, fn }), id),
+      clearTimeout: (i: unknown) => void q.delete(i as number),
+      advance(ms: number) {
+        const end = t + ms
+        for (;;) {
+          const due = [...q.entries()].filter(([, v]) => v.at <= end).sort((a, b) => a[1].at - b[1].at)[0]
+          if (!due) break
+          q.delete(due[0])
+          t = due[1].at
+          due[1].fn()
+        }
+        t = end
+      },
+    }
+  }
+  const setup = () => {
+    const c = clock()
+    const log: string[] = []
+    const gate = createSkyGate({ start: () => log.push('start'), stop: () => log.push('stop'), setTimeout: c.setTimeout, clearTimeout: c.clearTimeout })
+    return { c, log, gate }
+  }
+
+  it('measures how much of the window the sky fills', () => {
+    expect(skyFill(0, 2000, 800)).toBe(1)
+    expect(skyFill(-1500, 400, 800)).toBe(0.5)
+    expect(skyFill(200, 3000, 800)).toBe(0.75)
+    expect(skyFill(900, 3000, 800)).toBe(0)
+    expect(skyFill(0, 100, 0)).toBe(0)
+  })
+
+  it('starts only after the sky has filled 85% of the window for eight seconds without a break', () => {
+    expect(SKY_FILL).toBe(0.85)
+    expect(SKY_DWELL_MS).toBe(8000)
+    const { c, log, gate } = setup()
+    gate.update(0.84, false)
+    c.advance(20_000)
+    expect(log).toEqual([])
+    gate.update(0.9, false)
+    c.advance(7_900)
+    expect(log).toEqual([])
+    gate.update(0.6, false) // a scroll away resets the wait
+    c.advance(1_000)
+    gate.update(0.95, false)
+    gate.update(1, false) // more updates do not restart or double it
+    c.advance(7_999)
+    expect(log).toEqual([])
+    c.advance(1)
+    expect(log).toEqual(['start'])
+    expect(gate.playing).toBe(true)
+  })
+
+  it('stops when the reader leaves the sky or hides the tab, and not on a small scroll', () => {
+    const { c, log, gate } = setup()
+    gate.update(1, false)
+    c.advance(SKY_DWELL_MS)
+    gate.update(SKY_LEAVE + 0.05, false) // still in the sky
+    expect(log).toEqual(['start'])
+    gate.update(SKY_LEAVE - 0.05, false)
+    expect(log).toEqual(['start', 'stop'])
+    gate.update(1, false)
+    c.advance(SKY_DWELL_MS)
+    gate.update(1, true)
+    expect(log).toEqual(['start', 'stop', 'start', 'stop'])
+    gate.update(1, true) // hidden: never starts
+    c.advance(60_000)
+    expect(log.length).toBe(4)
+  })
+})
+
+describe('the circuit', () => {
+  it('says one thing: wake, once, when it wakes; everything else it names is silent', () => {
+    const played: string[] = []
+    const voice = createCircuitVoice((n) => (played.push(n), true))
+    expect(voice(['tick_1', 'piano:-3.00', 'clack'], false)).toEqual([])
+    expect(voice(['tick_2'], true)).toEqual(['wake'])
+    expect(voice(['piano:4.00', 'bell', 'tick_3'], true)).toEqual([])
+    expect(voice([], false)).toEqual([])
+    expect(voice([], true)).toEqual(['wake']) // after sleeping, it may wake again
+    expect(played).toEqual(['wake', 'wake'])
   })
 })
 
 describe('pure parts', () => {
-  it('never repeats a variant', () => {
-    for (let i = 0; i < 50; i++) expect(pickVariant(3, 1)).not.toBe(1)
-    expect(pickVariant(1, 0)).toBe(0)
-  })
-
-  it('reads a family and a role from a name', () => {
+  it('reads a family from a name', () => {
+    expect(familyOf('piano_low')).toBe('piano')
+    expect(familyOf('piano_high')).toBe('piano')
     expect(familyOf('tick_2')).toBe('tick')
-    expect(familyOf('piano_low')).toBe('piano_low')
-    expect(roleOf('tick_2')).toBe('hover')
-    expect(roleOf('select')).toBe('select')
-    expect(roleOf('toggle')).toBe('toggle')
-    expect(roleOf('clack')).toBeUndefined()
-    expect(roleOf('piano')).toBeUndefined()
-    expect(variantsByRole(['tick_2', 'tick_1', 'bell', 'select'])).toEqual({ hover: ['tick_1', 'tick_2'], select: ['select'] })
+    expect(familyOf('bell')).toBe('bell')
   })
 
-  it('cools hover down per element and per region, actions globally', () => {
-    const cd = createCooldowns(250, 110, 150)
-    const a = {}
-    const b = {}
-    expect(cd.canHover(a, null, 0)).toBe(true)
-    cd.didHover(a, null, 0)
-    expect(cd.canHover(b, null, 50)).toBe(false) // same region
-    expect(cd.canHover(b, null, 120)).toBe(true)
-    expect(cd.canHover(a, null, 120)).toBe(false) // same element
-    expect(cd.canHover(a, null, 260)).toBe(true)
-    expect(cd.canAct(0)).toBe(true)
-    cd.didAct(0)
-    expect(cd.canAct(100)).toBe(false)
-    expect(cd.canAct(150)).toBe(true)
-  })
-
-  it('maps pentatonic steps to playback rates from the piano\'s A3', () => {
-    expect(pentatonic(0)).toBe(1)
-    expect(pentatonic(5)).toBeCloseTo(2)
-    expect(pentatonic(-5)).toBeCloseTo(0.5)
-    expect(pentatonic(3)).toBeCloseTo(semitones(7))
-    expect(palette.piano_base.hz).toBe(220)
+  it('cools a family down', () => {
+    const g = createGate()
+    expect(g.can('stone', 0, 700)).toBe(true)
+    g.did('stone', 0)
+    expect(g.can('stone', 699, 700)).toBe(false)
+    expect(g.can('bell', 1, 700)).toBe(true)
+    expect(g.can('stone', 700, 700)).toBe(true)
   })
 
   it('picks the nearest piano sample, so no note moves more than about nine semitones', () => {
@@ -186,20 +330,20 @@ describe('pure parts', () => {
       const s = pianoSample(semitones(st))
       expect(Math.abs(12 * Math.log2(s.rate)), `${st}`).toBeLessThanOrEqual(st > 15 ? st - 15 + 0.01 : 7.6)
     }
-    for (let step = -5; step <= 10; step++) {
-      const s = pianoSample(pentatonic(step))
-      expect(Math.abs(12 * Math.log2(s.rate)), `step ${step}`).toBeLessThanOrEqual(9.01)
-    }
+    expect(palette.piano_base.hz).toBe(220)
   })
 
-  it('turns a palette into engine options', () => {
+  it('turns a palette into engine options, with the tones made in code', () => {
     const o = paletteOptions(palette as never, '/')
-    expect(o.sprites).toEqual({ ui: '/sound/ui.wav', scene: '/sound/scene.mp3' })
-    expect(Object.keys(o.sounds).sort()).toEqual(SLICES)
-    expect(o.sounds.tick_1?.voices).toBe(2)
-    expect(o.sounds.tick_3?.cooldownMs).toBe(45)
+    expect(o.sprites).toEqual({ scene: '/sound/scene.mp3' })
+    expect(o.eager).toEqual(['scene']) // fetched on the first click: the bell is ready soon after
+    expect(Object.keys(o.sounds).sort()).toEqual([...SLICES, 'stone', 'wake'].sort())
+    expect(o.sounds.stone?.tone).toBe(TONES.stone)
+    expect(o.sounds.stone?.cooldownMs).toBe(STONE_MS)
+    expect(o.sounds.wake?.tone).toBe(TONES.wake)
     expect(o.sounds.bell?.sprite).toBe('scene')
-    expect(o.sounds.piano_low?.voices).toBe(6)
+    expect(o.sounds.rocket?.gain).toBe(0.5)
+    expect(o.sounds.piano?.voices).toBe(6)
   })
 })
 
@@ -288,7 +432,7 @@ describe('sky music: the player', () => {
     }
   }
 
-  function setup(opts: { clockNull?: boolean; enabled?: boolean } = {}) {
+  function setup(opts: { clockNull?: boolean; enabled?: boolean; seed?: number; firstIn?: number | null } = {}) {
     const c = clock()
     const notes: { rate: number; gain: number; when: number }[] = []
     let enabled = opts.enabled ?? true
@@ -298,8 +442,8 @@ describe('sky music: the player', () => {
       now: () => (opts.clockNull ? null : c.now()),
       enabled: () => enabled,
       prepare,
-      rnd: mulberry32(5),
-      firstIn: 1,
+      rnd: mulberry32(opts.seed ?? 5),
+      firstIn: opts.firstIn === null ? undefined : (opts.firstIn ?? 1),
       setTimeout: c.setTimeout,
       clearTimeout: c.clearTimeout,
     })
@@ -319,6 +463,22 @@ describe('sky music: the player', () => {
       expect(n.when).toBeGreaterThan(0)
       const midi = 57 + 12 * Math.log2(n.rate)
       expect(Math.abs(midi - Math.round(midi))).toBeLessThan(1e-9)
+    }
+  })
+
+  it('waits three to six seconds for its first note, and plays its first phrases softer', () => {
+    expect(FIRST_MIN).toBeGreaterThanOrEqual(3)
+    expect(ENTRY.every((g, i) => g < 1 && (i === 0 || g > ENTRY[i - 1]!))).toBe(true)
+    expect(entryGain(0)).toBe(ENTRY[0])
+    expect(entryGain(ENTRY.length)).toBe(1)
+    for (let seed = 1; seed <= 30; seed++) {
+      const { c, notes, amb } = setup({ seed, firstIn: null })
+      amb.start()
+      c.advance(FIRST_MIN * 1000 - 200)
+      expect(notes.length, `seed ${seed}`).toBe(0)
+      c.advance((FIRST_MAX - FIRST_MIN) * 1000 + 400)
+      expect(notes.length, `seed ${seed}`).toBeGreaterThan(0)
+      expect(notes[0]!.gain, `seed ${seed}`).toBeLessThanOrEqual(GAIN_CEILING * ENTRY[0] + 1e-3)
     }
   })
 
@@ -378,6 +538,9 @@ function fakeDocument() {
     },
     hasAttribute: (k: string) => k === 'data-sound-toggle',
     querySelector: () => null,
+    closest(sel: string) {
+      return sel === '[data-sound-toggle]' ? button : null
+    },
   }
   return {
     hidden: false,
@@ -397,8 +560,24 @@ function fakeDocument() {
   }
 }
 
-/** a click target that is not a sound control (or is the mute button) */
-const plain = { closest: () => null, matches: () => false }
+/** a click target that is not the mute switch: a link, a row, the figure */
+const plain = { closest: () => null, matches: () => false, tagName: 'A' }
+
+function fakeParam(value = 1) {
+  return {
+    value,
+    calls: [] as string[],
+    cancelScheduledValues() {},
+    cancelAndHoldAtTime() {},
+    setTargetAtTime() {},
+    setValueAtTime(v: number) {
+      this.calls.push(`set ${v}`)
+    },
+    setValueCurveAtTime(c: Float32Array, _t: number, d: number) {
+      this.calls.push(`curve ${c[0]!.toFixed(2)}->${c[c.length - 1]!.toFixed(2)} in ${d}s`)
+    },
+  }
+}
 
 function fakeAudio() {
   const created: FakeContext[] = []
@@ -413,16 +592,41 @@ function fakeAudio() {
       this.started = args
     }
   }
+  class FakeOsc {
+    type = 'sine'
+    frequency = fakeParam(440)
+    detune = fakeParam(0)
+    onended: (() => void) | null = null
+    started: number | undefined
+    connect() {}
+    disconnect() {}
+    start(t: number) {
+      this.started = t
+    }
+    stop() {}
+  }
   class FakeContext {
     state = 'running'
     currentTime = 5
     destination = {}
     sources: FakeSource[] = []
+    oscillators: FakeOsc[] = []
+    gains: ReturnType<typeof fakeParam>[] = []
     constructor() {
       created.push(this)
     }
     createGain() {
-      return { gain: { value: 1, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} }
+      const gain = fakeParam(1)
+      this.gains.push(gain)
+      return { gain, connect() {}, disconnect() {} }
+    }
+    createBiquadFilter() {
+      return { type: '', frequency: fakeParam(350), Q: fakeParam(1), connect() {}, disconnect() {} }
+    }
+    createOscillator() {
+      const o = new FakeOsc()
+      this.oscillators.push(o)
+      return o
     }
     createBufferSource() {
       const s = new FakeSource()
@@ -434,6 +638,7 @@ function fakeAudio() {
       return Promise.resolve({ duration: 10 })
     }
     resume() {
+      this.state = 'running'
       return Promise.resolve()
     }
     close() {
@@ -447,25 +652,26 @@ const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve()
 }
 
-function engineWith(win: Record<string, unknown>, extra: Partial<UiSoundOptions> = {}) {
+function engineWith(win: Record<string, unknown>, extra: Partial<EngineOptions> = {}) {
   const base = paletteOptions(palette as never, '/')
-  return createUiSound({ ...base, window: win as unknown as Window, ...extra })
+  return createEngine({ ...base, window: win as unknown as Window, ...extra })
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('without Web Audio', () => {
   it('does nothing and does not throw when there is no window', () => {
-    const e = createUiSound({ ...paletteOptions(palette as never), window: undefined })
+    const e = createEngine({ ...paletteOptions(palette as never), window: undefined })
     expect(() => {
       const unbind = e.bind()
       unbind()
       e.setEnabled(false)
       e.setEnabled(true)
+      e.fade('sky', 1, 10)
       e.dispose()
     }).not.toThrow()
     expect(e.play('bell')).toBe(false)
-    expect(e.play('tick_1', { when: 1 })).toBe(false)
+    expect(e.play('stone')).toBe(false)
     expect(e.now()).toBeNull()
   })
 
@@ -477,7 +683,7 @@ describe('without Web Audio', () => {
     expect(() => {
       e.bind(doc as unknown as Document)
       doc.fire('click', { target: plain })
-      doc.fire('pointerenter', { target: plain })
+      doc.fire('pointerdown', { target: plain })
       doc.fire('visibilitychange')
     }).not.toThrow()
     expect(e.play('bell')).toBe(false)
@@ -488,15 +694,12 @@ describe('without Web Audio', () => {
     expect(() => e.dispose()).not.toThrow()
   })
 
-  it('survives storage and matchMedia that throw', () => {
+  it('survives storage that throws', () => {
     const doc = fakeDocument()
     const win = {
       document: doc,
       get localStorage(): Storage {
         throw new Error('blocked')
-      },
-      matchMedia() {
-        throw new Error('nope')
       },
     }
     const e = engineWith(win)
@@ -531,34 +734,41 @@ describe('the mute preference', () => {
     expect(engineWith({ document: fakeDocument(), localStorage: store }).isEnabled()).toBe(true)
   })
 
-  it('shows the state on the switch', () => {
-    const { FakeContext } = fakeAudio()
+  it('shows the state on the switch, and the switch itself makes no sound', async () => {
+    const { FakeContext, created } = fakeAudio()
     const doc = fakeDocument()
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) })))
     const e = engineWith({ document: doc, localStorage: fakeStorage(), AudioContext: FakeContext, performance })
     e.bind(doc as unknown as Document)
     expect(doc.button.hidden).toBe(false)
     expect(doc.button.textContent).toBe('sound on')
     expect(doc.button.getAttribute('aria-pressed')).toBe('true')
-    e.setEnabled(false)
+    doc.fire('click', { target: doc.button }) // off
     expect(doc.button.textContent).toBe('sound off')
     expect(doc.button.getAttribute('aria-pressed')).toBe('false')
+    doc.fire('click', { target: doc.button }) // on again
+    await flush()
+    expect(e.isEnabled()).toBe(true)
+    const c = created[0]!
+    expect(c.sources.length + c.oscillators.length).toBe(0)
   })
 })
 
 describe('with a fake AudioContext', () => {
-  function setup() {
+  function setup(opts: { clock?: () => number } = {}) {
     const { FakeContext, created } = fakeAudio()
     const doc = fakeDocument()
     const fetchSpy = vi.fn(async (url: string) => ({ ok: url.length > 0, arrayBuffer: async () => new ArrayBuffer(8) }))
     vi.stubGlobal('fetch', fetchSpy)
-    const e = engineWith({ document: doc, localStorage: fakeStorage(), AudioContext: FakeContext, performance })
+    const perf = opts.clock ? { now: opts.clock } : performance
+    const e = engineWith({ document: doc, localStorage: fakeStorage(), AudioContext: FakeContext, performance: perf })
     e.bind(doc as unknown as Document)
     return { e, doc, created, fetchSpy }
   }
 
-  it('creates and fetches nothing before the first click, and only ui.wav after it', async () => {
+  it('creates and fetches nothing before the first click, and scene.mp3 right after it', async () => {
     const { e, doc, created, fetchSpy } = setup()
-    expect(e.play('tick_1')).toBe(false)
+    expect(e.play('bell')).toBe(false)
     expect(e.now()).toBeNull()
     doc.fire('visibilitychange')
     doc.fire('pointerdown', { target: plain })
@@ -569,20 +779,101 @@ describe('with a fake AudioContext', () => {
     doc.fire('click', { target: plain })
     await flush()
     expect(created.length).toBe(1)
-    expect(fetchSpy.mock.calls.map((c) => c[0])).toEqual(['/sound/ui.wav'])
+    expect(fetchSpy.mock.calls.map((c) => c[0])).toEqual(['/sound/scene.mp3'])
     expect(e.now()).toBe(5)
   })
 
-  it('fetches scene.mp3 only when a scene sound is first asked for, then plays it', async () => {
-    const { e, doc, created, fetchSpy } = setup()
+  it('makes no sound when links, rows or buttons are clicked or hovered', async () => {
+    const { doc, created } = setup()
     doc.fire('click', { target: plain })
     await flush()
-    expect(e.play('bell')).toBe(false) // not there yet
-    expect(fetchSpy.mock.calls.map((c) => c[0])).toEqual(['/sound/ui.wav', '/sound/scene.mp3'])
+    for (const type of ['pointerenter', 'pointerover', 'click', 'change']) doc.fire(type, { target: plain, pointerType: 'mouse' })
     await flush()
-    expect(created[0]!.sources.length).toBe(1) // the remembered request played once the file arrived
-    e.play('piano')
-    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(created[0]!.sources.length + created[0]!.oscillators.length).toBe(0)
+  })
+
+  it('rings the bell struck by the very click that wakes the audio (press, bell, click, fetch, decode)', async () => {
+    const { e, doc, created, fetchSpy } = setup()
+    doc.fire('pointerdown', { target: plain }) // the press on the cathedral
+    expect(e.play('bell')).toBe(false) // the scene asks on the next frame: no context yet, remembered
+    doc.fire('click', { target: plain }) // the same gesture's click unlocks
+    await flush()
+    expect(fetchSpy.mock.calls.map((c) => c[0])).toEqual(['/sound/scene.mp3'])
+    const c = created[0]!
+    expect(c.sources.length).toBe(1)
+    const [offset, duration] = palette.sprites.scene.map.bell
+    expect(c.sources[0]!.started).toEqual([5, offset! / 1000, duration! / 1000])
+  })
+
+  it('also rings it when the click came first and the file is still on its way', async () => {
+    const { e, doc, created } = setup()
+    doc.fire('click', { target: plain })
+    expect(e.play('bell')).toBe(false) // decoding
+    await flush()
+    expect(created[0]!.sources.length).toBe(1)
+    expect(e.play('bell')).toBe(false) // one bell at a time, and its cooldown
+  })
+
+  it('does not save up a sound for the first click that no press asked for (a scroll, the clock)', async () => {
+    let t = 0
+    const { e, doc, created } = setup({ clock: () => t })
+    expect(e.play('rocket')).toBe(false) // the sky scene, on scrolling: no press
+    t = 200
+    doc.fire('click', { target: plain })
+    await flush()
+    expect(created[0]!.sources.length).toBe(0)
+    // and a press long ago does not count either
+    doc.fire('pointerdown', { target: plain })
+    t += PRESS_MS + PENDING_MS
+    expect(e.play('stone')).toBe(true) // the context is there: plays at once
+  })
+
+  it('forgets a remembered sound that could not play within PENDING_MS', async () => {
+    let t = 0
+    const { e, doc, created } = setup({ clock: () => t })
+    doc.fire('pointerdown', { target: plain })
+    e.play('bell')
+    t = PENDING_MS + 1
+    doc.fire('click', { target: plain })
+    await flush()
+    expect(created[0]!.sources.length).toBe(0)
+  })
+
+  it('lets the ring sound at most once every 700 ms, however fast it is turned', async () => {
+    let t = 0
+    const { e, doc, created } = setup({ clock: () => t })
+    doc.fire('click', { target: plain })
+    await flush()
+    const c = created[0]!
+    let played = 0
+    const ringing: { until: number; osc: { onended: (() => void) | null } }[] = []
+    for (t = 0; t < 3000; t += 16) {
+      // a stone dies away after its duration: give its voice back
+      for (const r of ringing.splice(0).filter((r) => (r.until > t ? (ringing.push(r), false) : true))) r.osc.onended?.()
+      if (e.play('stone')) {
+        played++
+        ringing.push({ until: t + TONES.stone.duration * 1000, osc: c.oscillators.at(-1)! })
+      }
+    }
+    expect(played).toBe(5) // at 0, 704, 1408, 2112, 2816
+    expect(e.play('stone', { when: 9 })).toBe(false) // scheduling does not get round it
+    t += STONE_MS
+    for (const r of ringing.splice(0)) if (r.until <= t) r.osc.onended?.()
+    expect(e.play('stone')).toBe(true)
+    // a stone is two to eight sines, a low-pass, an envelope from 0 along a curve: no buffer
+    expect(c.sources.length).toBe(0)
+    expect(c.oscillators.length).toBe(played * 7 + 7)
+    expect(c.gains.some((g) => g.calls.includes('set 0') && g.calls.some((x) => x.startsWith('curve 0.00->0.00')))).toBe(true)
+  })
+
+  it('plays wake as one long tone', async () => {
+    const { e, doc, created } = setup()
+    doc.fire('click', { target: plain })
+    await flush()
+    expect(e.play('wake')).toBe(true)
+    expect(e.play('wake')).toBe(false)
+    const c = created[0]!
+    expect(c.oscillators.length).toBe(TONES.wake.partials.reduce((s, p) => s + (p.spread ? 2 : 1), 0))
   })
 
   it('schedules on the context clock and limits voices per family', async () => {
@@ -590,75 +881,41 @@ describe('with a fake AudioContext', () => {
     doc.fire('click', { target: plain })
     await flush()
     const c = created[0]!
-    expect(e.play('tick_1', { when: 7.5 })).toBe(true)
+    expect(e.play('piano', { when: 7.5 })).toBe(true)
     expect(c.sources[0]!.started?.[0]).toBe(7.5)
-    expect(e.play('tick_2', { when: 1 })).toBe(true) // in the past: now
+    expect(e.play('piano_low', { when: 1 })).toBe(true) // in the past: now; a variant shares the family
     expect(c.sources[1]!.started?.[0]).toBe(5)
-    expect(e.play('tick_3', { when: 8 })).toBe(false) // the variants share two voices
+    for (let i = 0; i < 4; i++) expect(e.play('piano_high', { when: 8 })).toBe(true)
+    expect(e.play('piano', { when: 8 })).toBe(false) // six voices for the family
     c.sources[0]!.onended?.()
-    expect(e.play('tick_3', { when: 8.1 })).toBe(true)
-    // another family has voices of its own
-    expect(e.play('clack', { when: 8 })).toBe(true)
-    const [offset, duration] = (palette.sprites.ui.map as Record<string, number[]>).clack!
-    expect(c.sources.at(-1)!.started?.slice(1)).toEqual([offset! / 1000, duration! / 1000])
+    expect(e.play('piano', { when: 8.1 })).toBe(true)
+    expect(e.play('rocket', { when: 8 })).toBe(true) // another family has voices of its own
   })
 
-  it('detunes ticks a little and gives ticks played by code only their family cooldown', async () => {
+  it('fades a channel from silence, and remembers a fade asked for before the first click', async () => {
     const { e, doc, created } = setup()
+    e.fade('sky', 1, AMBIENT_FADE_IN) // the reader is in the sky before any click
     doc.fire('click', { target: plain })
     await flush()
     const c = created[0]!
-    expect(e.play('tick_1')).toBe(true)
-    const rate = c.sources[0]!.playbackRate.value
-    expect(Math.abs(1200 * Math.log2(rate))).toBeLessThanOrEqual(18)
-    expect(e.play('tick_2')).toBe(false) // inside the 45 ms cooldown of the family
-    expect(e.play('select')).toBe(true) // the action cooldown is not the ticks'
-  })
-
-  it('applies rate, and the cooldown of unscheduled sounds', async () => {
-    const { e, doc, created } = setup()
-    doc.fire('click', { target: plain })
-    await flush()
-    await flush()
-    e.play('bell')
-    await flush()
-    const c = created[0]!
-    expect(e.play('piano', { rate: pentatonic(2) })).toBe(true)
-    expect(c.sources.at(-1)!.playbackRate.value).toBeCloseTo(pentatonic(2))
-    expect(e.play('piano')).toBe(false) // inside its 250 ms cooldown
-    expect(e.play('piano', { when: 6 })).toBe(true) // a scheduled note skips it
+    expect(e.play('piano', { when: 6, gain: 0.3, channel: 'sky' })).toBe(true)
+    const channel = c.gains.find((g) => g.calls.some((x) => x === `curve 0.00->1.00 in ${AMBIENT_FADE_IN}s`))
+    expect(channel).toBeDefined()
+    channel!.value = 0.6 // where the ramp has got to
+    e.fade('sky', 0, AMBIENT_FADE_OUT)
+    expect(channel!.calls.at(-1)).toBe(`curve 0.60->0.00 in ${AMBIENT_FADE_OUT}s`)
   })
 
   it('plays nothing when muted or when the tab is hidden', async () => {
     const { e, doc } = setup()
     doc.fire('click', { target: plain })
     await flush()
-    expect(e.play('tick_1')).toBe(true)
     doc.hidden = true
-    expect(e.play('clack', { when: 6 })).toBe(false)
+    expect(e.play('piano', { when: 6 })).toBe(false)
     doc.hidden = false
     e.setEnabled(false)
-    expect(e.play('clack', { when: 6 })).toBe(false)
+    expect(e.play('piano', { when: 6 })).toBe(false)
     e.setEnabled(true)
-    expect(e.play('clack', { when: 6 })).toBe(true)
-  })
-
-  it('fires an interface cue for a control with data-sound="select"', async () => {
-    const { e, doc, created } = setup()
-    doc.fire('click', { target: plain })
-    await flush()
-    const link = {
-      tagName: 'A',
-      closest: () => link,
-      matches: (sel: string) => sel === '[data-sound~="select"]',
-      hasAttribute: () => false,
-    }
-    doc.fire('click', { target: link })
-    expect(created[0]!.sources.length).toBe(1)
-    const [offset, duration] = (palette.sprites.ui.map as Record<string, number[]>).select!
-    expect(created[0]!.sources[0]!.started?.slice(1)).toEqual([offset! / 1000, duration! / 1000])
-    doc.fire('click', { target: link }) // inside the 150 ms action cooldown
-    expect(created[0]!.sources.length).toBe(1)
-    expect(e.isEnabled()).toBe(true)
+    expect(e.play('piano', { when: 6 })).toBe(true)
   })
 })

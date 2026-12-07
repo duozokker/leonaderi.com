@@ -53,24 +53,58 @@ describe('the page', () => {
 
   it('gives every row a key of its own, so a scene can answer to it', () => {
     const rows = [...index.matchAll(/<ul class="(?:rows|works)">([\s\S]*?)<\/ul>/g)].flatMap((m) => m[1].match(/<li\b[^>]*>/g) ?? [])
-    expect(rows.length).toBe(9 + 5 + 4 + 2)
+    expect(rows.length).toBe(9 + 5 + 4 + 3)
     const keys = rows.map((li) => /data-symbol="([a-z0-9]+)"/i.exec(li)?.[1])
     expect(keys.every(Boolean)).toBe(true)
     expect(new Set(keys).size).toBe(keys.length)
     const mainz = /<section[^>]*id="mainz"[\s\S]*?<\/section>/.exec(index)![0]
-    expect([...mainz.matchAll(/data-symbol="([a-z]+)"/g)].map((m) => m[1])).toEqual(['ipod', 'discord', 'wallet', 'tiktok', 'jufo'])
+    expect([...mainz.matchAll(/data-symbol="([a-z]+)"/g)].map((m) => m[1])).toEqual(['ipod', 'discord', 'wallet', 'jufo'])
+    const darmstadt = /<section[^>]*id="darmstadt"[\s\S]*?<\/section>/.exec(index)![0]
+    expect([...darmstadt.matchAll(/data-symbol="([a-z]+)"/g)].map((m) => m[1])).toEqual(['tuda', 'tiktok', 'tutor', 'heraeus', 'flashgen'])
+    const berlin = /<section[^>]*id="berlin"[\s\S]*?<\/section>/.exec(index)![0]
+    expect([...berlin.matchAll(/data-symbol="([a-z]+)"/g)].map((m) => m[1])).toEqual(['tuberlin', 'artesiana', 'sachbearbeiter'])
   })
 
-  it('keeps what a row knows in the page, with a slot under the list to show it in', () => {
-    for (const id of ['mainz', 'darmstadt']) {
-      const section = new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?</section>`).exec(index)![0]
-      expect(section.match(/<span class="more">[^<]{20,90}<\/span><\/li>/g)?.length).toBeGreaterThan(1)
-      expect(section).toMatch(/<\/ul>\s*<p class="gloss" data-gloss aria-hidden="true" hidden><\/p>/)
+  it('gives every row and every header line a second line, kept in the page', () => {
+    const lists = [...index.matchAll(/<ul class="(rows|works)">([\s\S]*?)<\/ul>/g)]
+    const rows = lists.flatMap((m) => (m[2].match(/<li\b[\s\S]*?<\/li>/g) ?? []).map((li) => ({ kind: m[1], li })))
+    expect(rows).toHaveLength(9 + 5 + 4 + 3)
+    for (const { kind, li } of rows) {
+      // a product's line is written into the wide slot of the bottom block, so it may run to three short lines
+      const most = kind === 'works' ? 112 : 90
+      const more = /<span class="more">([^<]*)<\/span><\/li>$/.exec(li)?.[1] ?? ''
+      expect(more.length, li).toBeGreaterThanOrEqual(20)
+      expect(more.length, li).toBeLessThanOrEqual(most)
+    }
+    const now = /<section[^>]*id="now"[\s\S]*?<\/section>/.exec(index)![0]
+    const head = /<h1 id="now-title">Leo Naderi<\/h1>\s*<p class="more">([^<]*)<\/p>\s*<p>Co-founder[^<]*<\/p>\s*<p class="more">([^<]*)<\/p>\s*<p class="grey">Berlin<span data-clock><\/span><\/p>\s*<p class="more">([^<]*)<\/p>\s*<ul class="links">/.exec(now)
+    expect(head).not.toBeNull()
+    for (const more of head!.slice(1)) {
+      expect(more.length).toBeGreaterThanOrEqual(20)
+      expect(more.length).toBeLessThanOrEqual(90)
     }
   })
 
-  it('does not name the video platform, or a follower count', () => {
-    expect(index).not.toMatch(/tiktok<|TikTok|followers/)
+  it("lays a city row's line on the sheet as a slip, and keeps the slot under the products", () => {
+    for (const id of ['mainz', 'darmstadt', 'berlin']) {
+      const section = new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?</section>`).exec(index)![0]
+      expect(section).not.toContain('data-gloss')
+    }
+    const now = /<section[^>]*id="now"[\s\S]*?<\/section>/.exec(index)![0]
+    expect(now).toMatch(/<\/ul>\s*<p class="gloss" data-gloss aria-hidden="true" hidden><\/p>\s*<\/header>/)
+    const style = read('src/style.css')
+    expect(style).toMatch(/\.glossed \.more \{[^}]*clip-path: inset\(50%\)/)
+    const slip = /\n\.slip \{([^}]*)\}/.exec(style)?.[1] ?? ''
+    expect(slip).toContain('position: fixed;')
+    expect(slip).toContain('pointer-events: none;')
+    expect(slip).not.toMatch(/shadow|radius|transition|animation/)
+    expect(read('src/print.css')).toMatch(/html body \.more,\nhtml body \.slip,/)
+  })
+
+  it('gives one follower count, the one Leo allows, and only in the hidden line', () => {
+    const counts = [...index.matchAll(/([^\s>]+(?:\s\w+)?)\s+followers/gi)].map((m) => m[1])
+    expect(counts).toEqual(['60,000'])
+    expect(index).toMatch(/<span class="more">[^<]*60,000 followers[^<]*<\/span>/)
   })
 
   it('opens a shared circuit at the bottom, and a real #place where it is', () => {

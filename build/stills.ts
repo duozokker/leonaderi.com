@@ -135,6 +135,6 @@ export async function renderStills(scenes: readonly Scene[], date = stillMoment(
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { scenes } = (await import('../src/figure/index.ts')) as { scenes: readonly Scene[] }
-  process.stdout.write(JSON.stringify(await renderStills(scenes)))
+  const { stillScenes } = (await import('../src/figure/index.ts')) as { stillScenes: readonly Scene[] }
+  process.stdout.write(JSON.stringify(await renderStills(stillScenes)))
 }

@@ -4,8 +4,8 @@
  * you could learn. It is played on the site's own `piano` samples, never a recorded track.
  *
  * Colour: F# Dorian (F# G# A B C# D# E). A minor mode, so dark; its raised sixth (D#) keeps it from sadness and,
- * heard from A, it is A Lydian, the bright, sacred colour. It contains the A major pentatonic that `pentatonic()`
- * plays for interactions, so a star touched during the music never clashes with it. One foreign note, G natural (a
+ * heard from A, it is A Lydian, the bright, sacred colour. The circle's tones (C#3, the open fifth F#2 + C#3) sit
+ * inside it, so nothing heard during the music clashes with it. One foreign note, G natural (a
  * semitone over the tonic, the Phrygian second), appears in two motifs only, and always falls to F#: the bitter
  * neighbour, the decay.
  *
@@ -14,8 +14,12 @@
  * the rubato and the touch. None of the last three motifs comes back (when the rules leave a choice), a long phrase is followed by a short one and a longer
  * silence, and the bitter motifs ask for a resolving one next.
  *
- * Pure parts (tested): mulberry32, createComposer. The player (createAmbient) only schedules what the composer
- * writes, a note at a time just before it is due, so stop() leaves ringing notes alone and cuts nothing.
+ * Pure parts (tested): mulberry32, createComposer, entryGain. The player (createAmbient) only schedules what the
+ * composer writes, a note at a time just before it is due, so stop() cuts nothing (the fade-out is the channel's,
+ * see index.ts).
+ *
+ * It never startles: the first phrase waits FIRST_MIN..FIRST_MAX seconds (deep inside the channel's ten-second fade
+ * from silence), and the first phrases are played softer (entryGain), so the first notes are the quietest.
  */
 
 export interface AmbientNote {
@@ -49,6 +53,16 @@ export const REST_MIN = 9;
 export const REST_MAX = 32;
 /** a phrase lasts at most this long from its first onset to its last */
 export const PHRASE_MAX = 7;
+/** seconds before the first phrase */
+export const FIRST_MIN = 3;
+export const FIRST_MAX = 6;
+/** the first phrases after a start are played this much softer (then 1) */
+export const ENTRY = [0.4, 0.65, 0.85] as const;
+
+/** the gain of the n-th phrase after a start (0-based): the first ones softer */
+export function entryGain(n: number): number {
+  return ENTRY[n] ?? 1;
+}
 
 /** every pitch the music may play */
 export function pitchSet(): number[] {
@@ -196,7 +210,7 @@ export interface AmbientDeps {
   /** called when a phrase begins: fetch the piano if it is not there yet */
   prepare?: () => void;
   rnd?: () => number;
-  /** seconds before the first phrase. Default 1.5 to 4 */
+  /** seconds before the first phrase. Default FIRST_MIN to FIRST_MAX */
   firstIn?: number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (id: unknown) => void;
@@ -212,6 +226,7 @@ export function createAmbient(d: AmbientDeps) {
   const composer = createComposer(rnd);
   const timers = new Set<unknown>();
   let running = false;
+  let phrases = 0; // since the last start
 
   const after = (s: number, fn: () => void): void => {
     const id = set(() => {
@@ -224,12 +239,13 @@ export function createAmbient(d: AmbientDeps) {
   function phrase(): void {
     d.prepare?.();
     const p = composer.next();
+    const entry = entryGain(phrases++);
     // without a clock (no click yet) or with sound off, the phrase passes in silence: the music keeps its time
     for (const n of p.notes) {
       after(Math.max(0, n.time - LOOKAHEAD), () => {
         const t = d.now();
         if (t === null || !d.enabled()) return;
-        d.note(2 ** ((n.pitch - 57) / 12), n.gain, t + LOOKAHEAD);
+        d.note(2 ** ((n.pitch - 57) / 12), Math.round(n.gain * entry * 1000) / 1000, t + LOOKAHEAD);
       });
     }
     const end = p.notes.reduce((m, n) => Math.max(m, n.time), 0);
@@ -240,7 +256,8 @@ export function createAmbient(d: AmbientDeps) {
     start(): void {
       if (running) return;
       running = true;
-      after(d.firstIn ?? 1.5 + 2.5 * rnd(), phrase);
+      phrases = 0;
+      after(d.firstIn ?? FIRST_MIN + (FIRST_MAX - FIRST_MIN) * rnd(), phrase);
     },
     stop(): void {
       running = false;
