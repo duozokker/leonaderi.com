@@ -1,0 +1,14 @@
+{
+  "name": "portfolio-ascii",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "generate": "node generate.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "fontkit": "3.0.0",
+    "sharp": "0.35.6"
+  }
+}

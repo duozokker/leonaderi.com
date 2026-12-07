@@ -1,0 +1,68 @@
+{
+ "name": "rocket_soft",
+ "says": "a rocket rising far away, a soft low rumble that swells and fades into the distance",
+ "space": "hall",
+ "dur": 3.6,
+ "layers": [
+  {
+   "source": "noise",
+   "color": "brown",
+   "dur": 3.6,
+   "lowpass": [
+    90,
+    380
+   ],
+   "gain": -6,
+   "fade_in": 0.5,
+   "fade_out": 1.6,
+   "level": [
+    [
+     0,
+     -32
+    ],
+    [
+     1.6,
+     -8
+    ],
+    [
+     2.3,
+     -6
+    ],
+    [
+     3.6,
+     -45
+    ]
+   ]
+  },
+  {
+   "sound": "rocket/launch",
+   "seed": 1,
+   "cut": [
+    0.8,
+    4.4
+   ],
+   "lowpass": [
+    200,
+    700
+   ],
+   "highpass": 40,
+   "gain": -14,
+   "fade_in": 0.8,
+   "fade_out": 1.6,
+   "level": [
+    [
+     0,
+     -28
+    ],
+    [
+     1.6,
+     -6
+    ],
+    [
+     3.4,
+     -42
+    ]
+   ]
+  }
+ ]
+}

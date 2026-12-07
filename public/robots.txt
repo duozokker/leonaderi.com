@@ -1,4 +1,20 @@
+# Everyone is welcome to read this site, search engines and AI assistants included.
 User-agent: *
 Allow: /
 
-Sitemap: https://leonaderi.com/sitemap.xml
+# Named so that the intent is on record: search and answer engines, and the crawlers that train models.
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: GPTBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: ClaudeBot
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot
+User-agent: Applebot-Extended
+User-agent: CCBot
+Allow: /
+
+Sitemap: https://www.leonaderi.com/sitemap.xml

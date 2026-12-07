@@ -1,811 +1,547 @@
-/* Self-hosted Press Start 2P (OFL license). Keeps rendering local: no Google
-   Fonts request, no render-blocking import. */
+/* leonaderi.com: one sheet of paper, one typeface. */
+
+@import './print.css' print;
+
 @font-face {
-  font-family: 'Press Start 2P';
+  font-family: 'JetBrains Mono';
+  src: url('/fonts/jetbrains-mono-latin.woff2') format('woff2');
+  font-weight: 400 600;
   font-style: normal;
-  font-weight: 400;
   font-display: swap;
-  src: url('/fonts/press-start-2p-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+
+/* A local monospace with the same advance (0.6 em) stands in until the font arrives, so no line wraps differently. */
 @font-face {
-  font-family: 'Press Start 2P';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/press-start-2p-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113;
+  font-family: 'JetBrains Mono Fallback';
+  src: local('DejaVu Sans Mono'), local('Menlo'), local('Courier New'), local('Liberation Mono');
+  font-weight: 400 600;
 }
 
 :root {
-  --font-pixel: 'Press Start 2P', monospace;
-  /* Cozy Retro RPG Palette - Pokemon / Stardew Inspired */
-  --bg-dark: #2d3748; /* Dark border color */
-  --bg-panel: #fffae8; /* Cream paper background */
-  --border-dark: #2d3748; /* Thick dark outline */
-  --text-main: #2d3748; /* Readable dark text */
-  --text-muted: #718096; /* Subtle info text */
-  --accent: #e53e3e; /* Pokedex Red */
-  --accent-hover: #c53030;
-  --success: #38a169; /* Health green */
-  --hud-bg: #e2e8f0; /* Light gray for HUD */
+  --paper: #fcfcfc;
+  --ink: #111;
+  --grey: #6b6b6b;
+  --night: #09090a;
+  --edge: 24px;
+  --row: 24px; /* 15px / 1.6 */
+
+  color-scheme: light;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
-  margin: 0;
-  padding: 0;
 }
 
-body, html {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background-color: #1a202c;
-  font-family: var(--font-pixel);
-  color: var(--text-main);
-  text-rendering: optimizeSpeed;
+html {
+  background: var(--paper);
+  scrollbar-width: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
+body {
+  margin: 0;
+  overflow-x: clip;
+  color: var(--ink);
+  font: 400 15px / 1.6 'JetBrains Mono', 'JetBrains Mono Fallback', monospace;
+  font-variant-ligatures: none;
+  font-feature-settings: 'calt' 0, 'liga' 0;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
-#game-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  background-color: #2b6cb0; /* Ocean blue background behind map */
-  overflow: hidden;
-}
-
-canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  image-rendering: pixelated;
-  outline: none; /* No ugly focus ring */
-  touch-action: none;
-}
-
-/* Common Retro Window Style */
-.retro-window {
-  background: var(--bg-panel);
-  border: 4px solid var(--border-dark);
-  border-radius: 8px; /* Cute slightly rounded corners */
-  /* Extra inner box-shadow for double-border retro style */
-  box-shadow: 
-    inset 0 0 0 4px var(--bg-panel), 
-    inset 0 0 0 6px var(--border-dark), 
-    6px 6px 0px rgba(45, 55, 72, 0.4); 
-  color: var(--text-main);
-  position: relative; /* to ensure the inner shadow sits above the background properly */
-}
-
-/* Debug Inspection Panel */
-#debug-panel {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  background: rgba(0, 0, 0, 0.85);
-  border: 4px solid var(--success);
-  border-radius: 0;
-  box-shadow: 4px 4px 0px rgba(0,0,0,0.9);
-  padding: 16px;
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  pointer-events: none;
-  min-width: 250px;
-}
-
-#debug-panel.hidden {
-  display: none;
-}
-
-#debug-panel h3 {
-  color: #fff;
-  font-size: 0.8rem;
-  margin-bottom: 12px;
-  text-transform: uppercase;
-  border-bottom: 2px dashed var(--success);
-  padding-bottom: 4px;
-}
-
-.debug-row {
-  font-size: 0.6rem;
-  color: var(--success);
-  margin-bottom: 6px;
-  display: flex;
-  justify-content: space-between;
-}
-
-.debug-val {
-  color: #fff;
-}
-
-.debug-hint {
-  font-size: 0.5rem;
-  color: #888;
-  margin-top: 12px;
-  text-align: right;
-}
-
-/* Dialog UI */
-#dialog-ui {
-  position: absolute;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 640px;
-  max-width: 95vw;
-  padding: 24px;
-  z-index: 1000;
-  display: flex;
-  opacity: 1;
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-#dialog-ui.hidden {
-  opacity: 0;
-  transform: translate(-50%, 20px);
-  pointer-events: none;
-  /* Drop out of the accessibility tree and tab order once the fade finishes */
-  visibility: hidden;
-  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
-}
-
-.dialog-box {
-  display: flex;
-  gap: 20px;
-  width: 100%;
-}
-
-.dialog-avatar {
-  width: 72px;
-  height: 72px;
-  background-color: var(--hud-bg);
-  border-radius: 8px;
-  border: 4px solid var(--border-dark);
-  flex-shrink: 0;
-  background-image: url('/assets/pictures/leo-headshot.png');
-  background-size: cover;
-  background-position: center;
-  image-rendering: pixelated;
-}
-
-.dialog-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-#dialog-title {
-  color: var(--text-main);
-  font-family: var(--font-pixel);
-  font-size: 1rem;
+h1,
+h2,
+p,
+ul,
+figure,
+pre,
+address {
   margin: 0;
-  line-height: 1.4;
-  text-transform: uppercase;
-  border-bottom: 4px dashed #cbd5e0;
-  padding-bottom: 8px;
+  padding: 0;
+  font: inherit;
 }
 
-#dialog-body {
-  font-family: var(--font-pixel);
-  font-size: 0.75rem;
-  line-height: 1.8;
-  color: var(--text-main);
+h1,
+h2 {
+  font-weight: 600;
 }
 
-/* Buttons */
-.retro-btn {
-  background: var(--accent);
-  color: white;
-  border: 4px solid var(--border-dark);
-  border-radius: 8px;
-  padding: 14px 20px;
-  font-family: var(--font-pixel);
-  font-size: 0.7rem;
-  cursor: pointer;
-  text-transform: uppercase;
-  box-shadow: 0px 6px 0px var(--border-dark); /* Push down effect base */
-  transition: transform 0.1s, box-shadow 0.1s;
-  margin-right: 8px; /* For dialog actions */
+ul {
+  list-style: none;
 }
 
-.retro-btn:hover {
-  background: var(--accent-hover);
+/* Links and buttons: plain words. Hover is a selection, with no transition. */
+
+a,
+button {
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+  text-decoration-color: color-mix(in srgb, currentColor 30%, transparent);
 }
 
-.retro-btn:active {
-  box-shadow: 0px 0px 0px var(--border-dark);
-  transform: translateY(6px);
-}
-
-/* Custom Scrollbar */
-::-webkit-scrollbar { width: 12px; }
-::-webkit-scrollbar-track { background: var(--bg-panel); border-left: 4px solid var(--border-dark); }
-::-webkit-scrollbar-thumb { background: var(--accent); border: 2px solid var(--border-dark); border-radius: 8px; }
-
-/* Onboarding Screen */
-#onboarding-ui {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.7); /* Deep dark overlay */
-  z-index: 2000;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  text-align: center;
-}
-
-#onboarding-ui.hidden {
-  display: none;
-}
-
-.onboarding-content {
-  padding: 40px;
-  max-width: 600px;
-  width: 90vw;
-}
-
-.onboarding-content h2 {
-  font-size: 1.4rem;
-  margin-bottom: 24px;
-  color: var(--text-main);
-  line-height: 1.5;
-  text-transform: uppercase;
-}
-
-.onboarding-content p {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  margin-bottom: 40px;
-  line-height: 2;
-}
-
-.onboarding-content .retro-btn {
-  font-size: 1rem;
-  padding: 16px 32px;
-}
-
-/* HUD Overlay */
-#hud-ui {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 24px max(24px, env(safe-area-inset-left));
-  display: flex;
-  justify-content: space-between;
-  pointer-events: none;
-  z-index: 500;
-}
-
-.hud-profile {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  background: var(--bg-panel);
-  border: 4px solid var(--border-dark);
-  border-radius: 8px;
-  box-shadow: 6px 6px 0px rgba(45, 55, 72, 0.4);
-  padding: 12px 20px 12px 12px;
-  pointer-events: auto;
-}
-
-.hud-avatar {
-  width: 48px;
-  height: 48px;
-  background-image: url('/assets/pictures/leo-headshot.png');
-  background-size: cover;
-  background-position: center;
-  border: 4px solid var(--border-dark);
-  border-radius: 8px;
-  background-color: var(--hud-bg);
-  image-rendering: pixelated;
-}
-
-.hud-info h4 {
-  font-family: var(--font-pixel);
-  font-size: 0.8rem;
-  color: var(--text-main);
-  margin-bottom: 8px;
-  text-transform: uppercase;
-}
-
-.hud-info p {
-  font-family: var(--font-pixel);
-  font-size: 0.5rem;
-  color: var(--text-muted);
-}
-
-.hud-links {
-  display: flex;
-  gap: 12px;
-  pointer-events: auto;
-}
-
-.hud-zoom {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.hud-zoom .hud-link {
-  width: 32px;
-  height: 32px;
-  font-size: 1rem !important;
-}
-
-.hud-link {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  width: 48px;
-  height: 48px;
-  background-color: var(--bg-panel);
-  border: 4px solid var(--border-dark);
-  border-radius: 8px;
-  box-shadow: 6px 6px 0px rgba(45, 55, 72, 0.4);
-  color: var(--text-main);
-  text-decoration: none;
-  font-family: var(--font-pixel);
-  font-size: 0.7rem;
-  transition: transform 0.1s;
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  image-rendering: pixelated;
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
   cursor: pointer;
 }
 
-.hud-link:hover {
-  background-color: var(--hud-bg);
+@media (hover: hover) {
+  a:hover,
+  button:hover {
+    background: var(--ink);
+    color: var(--paper);
+    text-decoration-color: transparent;
+  }
 }
 
-.hud-link:active {
-  box-shadow: 0px 0px 0px var(--border-dark);
-  transform: translateY(6px);
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
-/* Mobile Controls */
-#mobile-controls {
-  position: absolute;
-  bottom: 20px;
-  left: 20px;
-  right: 20px;
-  display: none;
-  justify-content: space-between;
-  align-items: flex-end;
-  z-index: 500;
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  touch-action: none;
+.grey {
+  color: var(--grey);
 }
 
-#mobile-controls button {
-  touch-action: none;
+.skip {
+  position: fixed;
+  left: var(--edge);
+  top: -4rem;
+  z-index: 5;
+  padding: 0 1ch;
+  background: var(--ink);
+  color: var(--paper);
 }
 
-.dpad {
+.skip:focus {
+  top: var(--edge);
+}
+
+.scene {
   position: relative;
-  width: 140px;
-  height: 140px;
-  pointer-events: auto;
 }
 
-.dpad-btn {
+/* The sky is always night, out to the edges of the window, and ends in a hard edge. */
+.scene.sky {
+  --paper: var(--night);
+  --ink: #ededed;
+  --grey: #8f8f8f;
+
+  background: var(--night);
+  box-shadow: 0 0 0 100vmax var(--night);
+  clip-path: inset(0 -100vmax);
+  color: var(--ink);
+}
+
+/* Text: short blocks over the empty zones the drawings leave, near the edge, a third of the way down. */
+
+.text {
+  --zone: 300px;
+
   position: absolute;
-  width: 46px;
-  height: 46px;
-  background: var(--bg-panel);
-  border: 4px solid var(--border-dark);
-  border-radius: 8px;
-  color: var(--border-dark);
-  box-shadow: 0px 4px 0px var(--border-dark);
+  z-index: 2;
+  /* a third of the way down, unless the box is too short for the block to end inside it */
+  top: min(30%, calc(100% - var(--zone) - var(--row)));
+  left: var(--edge);
+  width: 40ch;
 }
 
-.dpad-btn:active {
-  background: var(--hud-bg);
-  box-shadow: 0px 0px 0px var(--border-dark);
-  transform: translateY(4px);
+.right > .text {
+  left: auto;
+  right: var(--edge);
 }
 
-.dpad-btn.up { top: 0; left: 46px; }
-.dpad-btn.down { bottom: 0; left: 46px; }
-.dpad-btn.left { top: 46px; left: 0; }
-.dpad-btn.right { top: 46px; right: 0; }
-.dpad-center {
-  position: absolute;
-  top: 46px; left: 46px; width: 46px; height: 46px;
-  background: var(--hud-bg);
-  border: 4px solid var(--border-dark);
-  border-radius: 8px;
+.now > .text {
+  /* nine rows: wide enough that only the longest line wraps, and held up from the bottom of the box, so the
+     block ends inside it whatever the window's height (about a third of the way down on a 900px window) */
+  top: auto;
+  bottom: max(var(--row), calc(70% - 640px));
+  width: 52ch;
 }
 
-.action-buttons {
-  pointer-events: auto;
-}
-
-.action-btn {
-  width: 70px;
-  height: 70px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 4px solid var(--border-dark);
-  color: white;
-  font-family: var(--font-pixel);
-  font-size: 1.4rem;
-  box-shadow: 0px 6px 0px var(--border-dark);
-}
-.action-btn:active {
-  transform: translateY(6px);
-  box-shadow: 0px 0px 0px var(--border-dark);
-}
-
-@media (max-width: 768px), (hover: none) and (pointer: coarse) {
-  #mobile-controls {
-    display: flex;
-  }
-
-  #hud-ui {
-    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
-  }
-  
-  .hud-profile {
-    padding: 8px 12px 8px 8px;
-    gap: 12px;
-  }
-  
-  .hud-avatar {
-    width: 36px;
-    height: 36px;
-  }
-  
-  .hud-info h4 {
-    font-size: 0.65rem;
-  }
-  
-  .hud-link {
-    width: 36px;
-    height: 36px;
-    font-size: 0.5rem !important;
-  }
-
-  .hud-zoom .hud-link {
-    width: 32px;
-    height: 28px;
-    font-size: 0.8rem !important;
-  }
-  
-  /* Prevent dialog from overlapping the 'A' button */
-  #dialog-ui {
-    bottom: 170px; /* Above D-pad and Action button */
-    padding: 16px;
-    width: 90vw;
-  }
-  
-  .dialog-box {
-    gap: 12px;
-  }
-  
-  .dialog-avatar {
-    width: 48px;
-    height: 48px;
-  }
-  
-  #dialog-title {
-    font-size: 0.8rem;
-  }
-  
-  #dialog-body {
-    font-size: 0.6rem;
+@media screen and (min-width: 700px) {
+  /* With all the second lines visible, the text can be taller than the figure. */
+  html:not(.js) .now > .text {
+    position: static;
+    width: auto;
+    max-width: 56ch;
+    padding: var(--row) var(--edge);
   }
 }
 
-#dialog-actions {
-  display: flex;
-  gap: 12px;
+.now > .text > * + * {
   margin-top: 16px;
-  flex-wrap: wrap;
-}
-#dialog-actions.hidden {
-  display: none;
 }
 
-/* Screen-reader-only content (also hides the crawlable header visually) */
-.visually-hidden {
+.now > .text > h1 + p,
+.now > .text > p + p {
+  margin-top: 0;
+}
+
+.text > * + * {
+  margin-top: var(--row);
+}
+
+.text > h1 + p,
+.text > h2 + p,
+.text > p + p {
+  margin-top: 0;
+}
+
+.rows > li {
+  display: grid;
+  grid-template-columns: 10ch 1fr;
+  column-gap: 1ch;
+}
+
+.rows > li + li {
+  margin-top: calc(var(--row) / 3);
+}
+
+.rows .when {
+  color: var(--grey);
+}
+
+/* What a row knows beyond its line. Without scripts it stands under the row. With them (src/gloss.ts) it is kept
+   for readers who do not see until the row is asked: in a city it is then written on the tablet over the list;
+   in the bottom block into the slot under the list. */
+.rows .more,
+.works .more {
+  grid-column: 2;
+}
+
+.more {
+  color: var(--grey);
+}
+
+.js .text .more {
   position: absolute;
   width: 1px;
   height: 1px;
-  padding: 0;
-  margin: -1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
-  border: 0;
 }
 
-.noscript-panel {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  background: var(--bg-panel);
-  border: 4px solid var(--border-dark);
-  border-radius: 8px;
-  padding: 24px;
-  max-width: 480px;
-  z-index: 5000;
-  font-size: 0.7rem;
-  line-height: 1.8;
-}
-
-.noscript-panel a {
-  color: var(--accent);
-}
-
-/* Button variants */
-.retro-btn-secondary {
-  background: var(--bg-panel);
-  color: var(--text-main);
-}
-
-.retro-btn-secondary:hover {
-  background: var(--hud-bg);
-}
-
-.retro-btn:disabled,
-.retro-btn-disabled {
-  background: var(--hud-bg);
-  color: var(--text-muted);
-  cursor: not-allowed;
-  box-shadow: 0px 6px 0px var(--text-muted);
-}
-
-.retro-btn:disabled:hover {
-  background: var(--hud-bg);
-}
-
-.retro-btn:disabled:active {
-  transform: none;
-  box-shadow: 0px 6px 0px var(--text-muted);
-}
-
-/* Secret-word input row (Alma's birthday gate) */
-.gate-row {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  width: 100%;
-}
-
-.retro-input {
-  flex: 1;
-  min-width: 140px;
-  background: white;
-  border: 4px solid var(--border-dark);
-  border-radius: 8px;
-  padding: 12px 14px;
-  font-family: var(--font-pixel);
-  font-size: 0.7rem;
-  color: var(--text-main);
-}
-
-.retro-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-/* iOS zooms into focused inputs below 16px. Must come after the base rule
-   above, or the equal-specificity base font-size wins. */
-@media (max-width: 768px), (hover: none) and (pointer: coarse) {
-  .retro-input {
-    font-size: 16px;
+@media screen {
+  /* Reserve the inscription's room before the entry module arrives. */
+  .js .text > [data-gloss][hidden] {
+    display: block;
   }
 }
 
-.retro-input.shake {
-  animation: gate-shake 0.4s;
+.rows > li.open .when {
+  color: var(--ink);
 }
 
-@keyframes gate-shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-6px); }
-  40% { transform: translateX(6px); }
-  60% { transform: translateX(-4px); }
-  80% { transform: translateX(4px); }
+/* rows without a link of their own are reached by the keyboard too */
+.text [tabindex='0']:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
-/* Full-screen overlays (Projects Lab, Birthday) */
-.overlay {
+/* The tablet of a city: three lines over the list, where the line of the row last asked is written. It is paper
+   until a row is asked. Its frame is drawn by the figure, in characters (src/figure/cities.ts draws it at the
+   same place: the column's width, 102px high, 28px above the heading; see PLAQUE in src/figure/sheet.ts). */
+.plaque {
   position: absolute;
-  top: 0;
   left: 0;
+  bottom: calc(100% + 30px);
   width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.75);
-  z-index: 3000;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 16px;
+  height: 114px;
+  margin: 0;
+  padding: 21px 22px;
+  overflow: hidden;
+  color: var(--grey);
 }
 
-.overlay.hidden {
+.plaque[hidden] {
   display: none;
 }
 
-.overlay-window {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  max-width: 560px;
-  max-height: min(85vh, 85dvh);
-  overflow-y: auto;
-  padding: 28px 24px;
-  text-align: center;
+/* the frame the page sets itself, where the figure cannot (phones) */
+.plaque .frame {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  font: 400 10px / 12px 'JetBrains Mono', 'JetBrains Mono Fallback', monospace;
+  font-kerning: none;
+  letter-spacing: 0;
+  white-space: pre;
+  font-synthesis: none;
+  text-rendering: optimizeSpeed;
+  transform-origin: 0 0;
+  transform: scale(0.5);
+  /* its own layer, like the figure: grey antialiasing */
+  will-change: transform;
+  color: var(--ink);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.overlay-window h2 {
-  font-size: 1rem;
-  text-transform: uppercase;
-  line-height: 1.6;
-  margin-bottom: 16px;
-  border-bottom: 4px dashed #cbd5e0;
-  padding-bottom: 12px;
+/* three lines are kept free, so the sheet does not move when one is written */
+.gloss {
+  min-height: calc(var(--row) * 3);
+  color: var(--grey);
 }
 
-.overlay-window > p {
-  font-size: 0.65rem;
-  line-height: 1.9;
-  margin-bottom: 16px;
-}
-
-.overlay-cards {
+.links {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin: 16px 0;
-  text-align: left;
+  flex-wrap: wrap;
+  gap: 0 2ch;
 }
 
-.overlay-card {
-  border: 4px solid var(--border-dark);
-  border-radius: 8px;
-  background: white;
-  padding: 16px;
+.works > li {
+  display: grid;
+  grid-template-columns: 4ch 1fr;
 }
 
-.overlay-card h3 {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  margin-bottom: 10px;
-  line-height: 1.5;
+.works > li + li {
+  margin-top: 4px;
 }
 
-.overlay-card p {
-  font-size: 0.6rem;
-  line-height: 1.9;
-  margin-bottom: 12px;
+.works .sym,
+.works .what {
+  color: var(--grey);
 }
 
-.overlay-card .retro-btn {
-  font-size: 0.6rem;
-  padding: 10px 14px;
-}
-
-.overlay-footer {
-  margin-top: 8px;
-}
-
-/* Birthday specifics */
-.birthday-window {
-  border-color: #b83280;
-  box-shadow:
-    inset 0 0 0 4px var(--bg-panel),
-    inset 0 0 0 6px #b83280,
-    6px 6px 0px rgba(45, 55, 72, 0.4);
-}
-
-.birthday-cake {
-  font-size: 2rem;
-  margin-bottom: 8px;
-}
-
-.birthday-window h2 {
-  color: #b83280;
-  border-bottom-color: #fbb6ce;
-}
-
-.gift-card {
-  text-align: center;
-  background: #fff5f7;
-  border-color: #b83280;
-}
-
-.gift-card h3 {
-  color: #b83280;
-}
-
-.gift-card p {
-  text-align: left;
-}
-
-.gift-image {
-  width: 160px;
-  max-width: 70%;
-  height: auto;
-  image-rendering: pixelated;
-  margin: 4px auto 12px;
+/* the name on its own line, what it is in grey below it */
+.works .what {
   display: block;
 }
 
-.birthday-outro {
-  color: var(--text-muted);
+.works a {
+  font-weight: 600;
 }
 
-.birthday-signature {
-  font-size: 0.75rem;
-  margin-bottom: 16px;
+/* A row whose node is pointed at in the circle is marked like a selection. */
+.works > li.on a {
+  background: var(--ink);
+  color: var(--paper);
+  text-decoration-color: transparent;
 }
 
-#birthday-hearts {
+/* The figure: real characters in a <pre>, three by six pixels a cell. */
+
+.fig {
+  position: relative;
+  height: var(--h, 100svh);
+  overflow: hidden;
+  contain: strict;
+  background: var(--paper); /* what the veil blends with */
+  color: var(--ink);
+}
+
+/* While a scene holds a gesture, nothing on the page is selected by it. */
+.fig.held,
+.holding,
+.holding * {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Glyphs at 10px advance 6px and are scaled down to the cell; main.ts measures the real advance. */
+.ascii {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  font: 400 10px / 12px 'JetBrains Mono', 'JetBrains Mono Fallback', monospace;
+  font-kerning: none;
+  font-synthesis: none;
+  letter-spacing: 0;
+  white-space: pre;
+  text-rendering: optimizeSpeed;
+  transform-origin: 0 0;
+  transform: scale(calc(var(--cell, 3) / 6));
+  /* its own layer: grey antialiasing (no coloured subpixel fringes), and the page is not repainted with it */
+  will-change: transform;
+  color: inherit;
+  cursor: text;
+}
+
+/* A selection over the figure is a light wash: the text lying over it stays readable. */
+.ascii::selection {
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
+  color: var(--ink);
+}
+
+.ascii.probe {
+  visibility: hidden;
+  transform: none;
+  pointer-events: none;
+}
+
+.labels {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  will-change: transform;
   pointer-events: none;
-  z-index: 1;
+  font-family: 'JetBrains Mono', 'JetBrains Mono Fallback', monospace;
+  line-height: 1;
+  white-space: nowrap;
 }
 
-.floating-heart {
+.labels.still {
+  inset: 0 auto auto 0;
+  height: 100%;
+}
+
+.labels .lb {
   position: absolute;
-  bottom: -30px;
-  color: #f687b3;
-  animation: heart-float linear infinite;
-  text-shadow: 2px 2px 0 rgba(45, 55, 72, 0.4);
 }
 
-@keyframes heart-float {
-  0% {
-    transform: translateY(0);
-    opacity: 0;
-  }
-  10% {
-    opacity: 1;
-  }
-  90% {
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(calc(-100vh - 60px));
-    opacity: 0;
-  }
+.labels svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .floating-heart {
+.labels text {
+  fill: currentColor;
+}
+
+.labels .grey {
+  color: var(--grey);
+}
+
+.labels .sym {
+  pointer-events: auto;
+  cursor: default;
+}
+
+.labels .on {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+/* The veil is paper laid over the characters: many greys from one <pre>. */
+.veil {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.still.narrow,
+.still.compact {
+  display: none;
+}
+
+@media (700px <= width < 1024px) {
+  .now .still.wide {
     display: none;
   }
 
-  .retro-input.shake {
-    animation: none;
+  .now .still.compact {
+    display: block;
+  }
+}
+
+/* Under the sheet */
+
+.under {
+  padding: var(--row) var(--edge) calc(var(--row) * 2 + env(safe-area-inset-bottom));
+  color: var(--grey);
+}
+
+.under ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 3ch;
+}
+
+.under li:has(> [hidden]) {
+  display: none;
+}
+
+/* Phones: the text comes first, the figure follows at full width. */
+
+@media (max-width: 699.98px) {
+  :root {
+    --edge: 16px;
   }
 
-  #dialog-ui,
-  .retro-btn,
-  .hud-link {
-    transition: none;
+  .text,
+  .right > .text,
+  .now > .text {
+    position: static;
+    width: auto;
+    max-width: 40ch;
+    padding: calc(var(--row) * 3) var(--edge) var(--row);
   }
+
+  /* the tablet stands under the list, in the flow; its room is kept from the start, so nothing moves */
+  .plaque {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    /* a line more than on a wide window: a narrow phone breaks the longest of them into four */
+    height: 138px;
+    margin-top: var(--row);
+  }
+
+  .plaque.asked .frame {
+    display: block;
+  }
+
+  /* on a phone the longest line of a product breaks into four: room for it, so the sheet does not move */
+  .gloss {
+    min-height: calc(var(--row) * 4);
+  }
+
+  .still.wide {
+    display: none;
+  }
+
+  .still.narrow {
+    display: block;
+  }
+}
+
+/* The two small pages beside the sheet (the imprint and the 404 page) use .sheet and .block. */
+
+.sheet {
+  max-width: 1728px;
+  margin-inline: auto;
+  padding-inline: var(--edge);
+}
+
+.block {
+  position: relative;
+  max-width: 64ch;
+}
+
+.block > * + * {
+  margin-top: var(--row);
+}
+
+.block > h1 + p,
+.block > h2 + p,
+.block > p + p {
+  margin-top: 0;
+}
+
+.line,
+.station {
+  display: none;
 }

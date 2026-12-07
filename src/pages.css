@@ -1,0 +1,42 @@
+/* The two small pages beside the sheet: the imprint and the page that is not there. */
+
+.page {
+  min-height: 100svh;
+  padding-block: calc(var(--row) * 4) calc(var(--row) * 3);
+}
+
+.page .line {
+  inset-block: 0;
+}
+
+.page .block {
+  max-width: 64ch;
+}
+
+.page .block + .block {
+  margin-top: calc(var(--row) * 2);
+}
+
+.page .block > p + p {
+  margin-top: var(--row);
+}
+
+.page.lost .block > p + p {
+  margin-top: 0;
+}
+
+.page address {
+  font-style: normal;
+}
+
+/* The end of the line: the page sits low, where a visit to the sheet would start. */
+.page.lost {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* The dotted line comes down the page and stops at the x. */
+.page.lost .line {
+  inset-block: 0 calc(var(--row) * 6);
+}

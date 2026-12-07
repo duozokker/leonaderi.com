@@ -1,19 +1,18 @@
-import { defineConfig } from 'vite'
-
-const repositoryName = process.env.GITHUB_REPOSITORY?.split('/')[1] ?? ''
-const isGithubActions = process.env.GITHUB_ACTIONS === 'true'
-const isUserOrOrgPage = repositoryName.endsWith('.github.io')
+import { resolve } from 'node:path'
+import { defineConfig } from 'vitest/config'
+import { scenesPlugin } from './build/scenes-plugin.ts'
 
 export default defineConfig({
-  plugins: [],
-  base: isGithubActions && !isUserOrOrgPage ? `/${repositoryName}/` : '/',
+  plugins: [scenesPlugin()],
+  test: {
+    include: ['tests/**/*.test.ts'],
+  },
   build: {
     rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/kaboom')) return 'vendor-kaboom'
-          if (id.includes('node_modules')) return 'vendor-misc'
-        },
+      input: {
+        main: resolve(import.meta.dirname, 'index.html'),
+        notFound: resolve(import.meta.dirname, '404.html'),
+        impressum: resolve(import.meta.dirname, 'impressum/index.html'),
       },
     },
   },

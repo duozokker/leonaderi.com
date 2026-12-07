@@ -1,0 +1,135 @@
+{
+  "earshot": {
+    "version": "1.0.0",
+    "commit": "7a7f7c5c70d4a763a1eca4b3666af7c77e313f97",
+    "repo": "https://github.com/Leonxlnx/earshot"
+  },
+  "master": 1,
+  "piano_base": {
+    "note": "A3",
+    "hz": 220
+  },
+  "piano_samples": {
+    "piano_low": {
+      "note": "C3",
+      "midi": 48
+    },
+    "piano": {
+      "note": "A3",
+      "midi": 57
+    },
+    "piano_high": {
+      "note": "C5",
+      "midi": 72
+    }
+  },
+  "sprites": {
+    "scene": {
+      "file": "scene.mp3",
+      "format": "MP3, 80 kbps CBR, 32000 Hz, mono",
+      "bytes": 284444,
+      "duration_ms": 28369,
+      "note": "slices carry 40 ms of silence either side; 300 ms of silence between sounds; the rocket and train were cut off with lossless frame copies, preserving the decoded piano and bell",
+      "map": {
+        "piano_low": [
+          210,
+          7360
+        ],
+        "piano": [
+          7790,
+          7160
+        ],
+        "piano_high": [
+          15170,
+          6560
+        ],
+        "bell": [
+          21950,
+          6280
+        ]
+      }
+    }
+  },
+  "gains": {
+    "piano_low": 1,
+    "piano": 1,
+    "piano_high": 1,
+    "bell": 1
+  },
+  "limits": {
+    "piano": {
+      "voices": 6,
+      "cooldown_ms": 250
+    },
+    "piano_low": {
+      "voices": 6,
+      "cooldown_ms": 250
+    },
+    "piano_high": {
+      "voices": 6,
+      "cooldown_ms": 250
+    },
+    "bell": {
+      "voices": 1,
+      "cooldown_ms": 4000
+    }
+  },
+  "sounds": {
+    "piano_low": {
+      "sprite": "scene",
+      "design": "note/felt_piano (upright, pp, C3)",
+      "made": "earshot make --sound note/felt_piano --pitch C3 --energy -1 --n 3 --mono -o piano_low.wav   # take 1",
+      "edits": "strings at 0, -4 and +5.5 cents (1 : 0.85 : 0.7), band 55-2800 Hz, 14 ms fade-in, room RT60 5.2/4.2/1.6 s, 32 ms pre-delay, wet +1.5 dB over dry, tail cut at -62 dB with a 1.4 s fade",
+      "duration_ms": 7280,
+      "peak_dbfs": -14.3,
+      "lufs": -31.3,
+      "centroid_hz": 231,
+      "slice_ms": [
+        210,
+        7360
+      ]
+    },
+    "piano": {
+      "sprite": "scene",
+      "design": "note/felt_piano (upright, pp, A3)",
+      "made": "earshot make --sound note/felt_piano --pitch A3 --energy -1 --n 3 --mono -o piano.wav   # take 1",
+      "edits": "strings at 0, -4 and +5.5 cents (1 : 0.85 : 0.7), band 55-2800 Hz, 14 ms fade-in, room RT60 5.2/4.2/1.6 s, 32 ms pre-delay, wet +1.5 dB over dry, tail cut at -62 dB with a 1.4 s fade",
+      "duration_ms": 7080,
+      "peak_dbfs": -16.5,
+      "lufs": -31.3,
+      "centroid_hz": 298,
+      "slice_ms": [
+        7790,
+        7160
+      ]
+    },
+    "piano_high": {
+      "sprite": "scene",
+      "design": "note/felt_piano (upright, pp, C5)",
+      "made": "earshot make --sound note/felt_piano --pitch C5 --energy -1 --n 3 --mono -o piano_high.wav   # take 1",
+      "edits": "strings at 0, -4 and +5.5 cents (1 : 0.85 : 0.7), band 55-2800 Hz, 14 ms fade-in, room RT60 5.2/4.2/1.6 s, 32 ms pre-delay, wet +1.5 dB over dry, tail cut at -62 dB with a 1.4 s fade",
+      "duration_ms": 6480,
+      "peak_dbfs": -14,
+      "lufs": -31.5,
+      "centroid_hz": 622,
+      "slice_ms": [
+        15170,
+        6560
+      ]
+    },
+    "bell": {
+      "sprite": "scene",
+      "design": "note/church_bell (strike A3)",
+      "made": "earshot make --sound note/church_bell --pitch A3 --n 2 --mono -o bell.wav   # take 1",
+      "edits": "band 60-1400 Hz, 22 ms fade-in, room RT60 3.6/2.6/1.1 s, 70 ms pre-delay, wet +4 dB over dry, tail cut at -60 dB with a 1.5 s fade",
+      "duration_ms": 6200,
+      "peak_dbfs": -17,
+      "lufs": -32.8,
+      "centroid_hz": 261,
+      "slice_ms": [
+        21950,
+        6280
+      ]
+    }
+  }
+}

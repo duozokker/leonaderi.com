@@ -1,0 +1,113 @@
+/* On paper the sheet is a one-page CV: newest first, text only.
+   Imported at the top of style.css, so every selector here starts at `html body` to win over the screen rules. */
+
+@page {
+  size: A4;
+  margin: 16mm 16mm;
+}
+
+html,
+html.night,
+body {
+  --paper: #fff;
+  --ink: #000;
+  --grey: #555;
+
+  background: #fff;
+}
+
+html body {
+  color: #000;
+  font-size: 8.5pt;
+  line-height: 1.45;
+}
+
+html body .skip,
+html body .gloss,
+html body .more,
+html body .plaque,
+html body .fig,
+html body .scene.sky,
+html body .scene.way,
+html body .under,
+html body [data-clock] {
+  display: none;
+}
+
+/* now first, then back through the cities */
+html body .shell {
+  display: flex;
+  flex-direction: column-reverse;
+  max-width: none;
+}
+
+html body .scene {
+  break-inside: avoid;
+}
+
+html body .scene:not(.now, .way) {
+  margin-top: 1.4em;
+}
+
+html body .text,
+html body .right > .text,
+html body .now > .text {
+  position: static;
+  width: auto;
+  max-width: none;
+  padding: 0;
+}
+
+html body .text > * + * {
+  margin-top: 0.8em;
+}
+
+html body .text > h1 + p,
+html body .text > h2 + p,
+html body .text > p + p {
+  margin-top: 0;
+}
+
+html body h1 {
+  font-size: 11pt;
+}
+
+html body .rows > li + li,
+html body .works > li + li {
+  margin-top: 0.15em;
+}
+
+/* on paper a product fits one line */
+html body .works .what {
+  display: inline;
+}
+
+html body a {
+  text-decoration: none;
+}
+
+html body .works > li.on a {
+  background: none;
+  color: inherit;
+}
+
+/* A printed link cannot be followed: say where it goes. */
+html body .works a[href^='http']::after,
+html body .rows a[href^='http']::after,
+html body .links a::after {
+  content: ' ' attr(href);
+  color: #555;
+  font-weight: 400;
+}
+
+html body .links a[data-print]::after {
+  content: ' ' attr(data-print);
+}
+
+html body .links {
+  display: block;
+}
+
+html body .links li {
+  display: block;
+}
