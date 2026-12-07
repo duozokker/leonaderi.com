@@ -4,8 +4,9 @@
  */
 
 import type { Env, Label, Scene } from '../ascii/types.ts'
-import { type G, clamp } from './ink.ts'
-import { ARMS, HEIGHT, type Rect, type Sheet, clearZone, drawArms, drawSeal, drawTrunk, sheet } from './sheet.ts'
+import { type G, PAPER, clamp, ink } from './ink.ts'
+import { type Arm, ARMS, type CityId, HEIGHT, type Rect, type Sheet, clearZone, drawArms, drawSeal, drawTrunk, sheet } from './sheet.ts'
+import { LIFE_STAMPS, createSurface, drawStamp } from './stamps.ts'
 
 /**
  * The plates: files in public/plates, their size in pixels, and the points the drawing hangs them by (as
@@ -22,7 +23,7 @@ export const PLATES = {
    * The Körnerpark from the lawn: the ivy wall with the house above it. The axis runs through the middle
    * window; `top` is the ridge of the roof.
    */
-  berlin: { w: 1000, h: 626, axis: 0.516, top: 0.05 },
+  berlin: { w: 1100, h: 674, axis: 0.542, top: 0.02 },
 } as const
 
 type PlateName = keyof typeof PLATES
@@ -61,18 +62,114 @@ const SEALS: Record<'mainz' | 'darmstadt' | 'berlin', SealSpec> = {
   berlin: { symbol: 'Be', name: 'BERLIN', years: '2025–' },
 }
 
-function sealRadius(env: Env): number {
-  return env.narrow ? clamp(Math.min(env.w, 760) * 0.075, 26, 38) : 38
+/** Large enough for a row's mark inside its inner ring: eleven blocks, twenty-two characters across. */
+const SEAL_RADIUS = 60
+
+/**
+ * What a city shows when its rows are asked: in the seal the mark of the row pointed at, in place of the two
+ * letters; and over the list the tablet, which is paper until a row is first asked and then stays.
+ */
+type Asked = { readonly seal: ReturnType<typeof createSurface>; readonly tablet: ReturnType<typeof createSurface>; asked: boolean }
+
+/** The rows of each city, by their keys in the page: a seal answers to its own. */
+export const ROWS: Record<CityId, readonly string[]> = {
+  mainz: ['ipod', 'discord', 'wallet', 'jufo'],
+  darmstadt: ['tuda', 'tiktok', 'tutor', 'heraeus', 'flashgen'],
+  berlin: ['tuberlin', 'artesiana', 'sachbearbeiter'],
 }
 
+const ASKED: Record<CityId, Asked> = {
+  mainz: { seal: createSurface(), tablet: createSurface(), asked: false },
+  darmstadt: { seal: createSurface(), tablet: createSurface(), asked: false },
+  berlin: { seal: createSurface(), tablet: createSurface(), asked: false },
+}
+
+/** Moves seal and tablet towards what `env.highlight` asks for; true while either is on its way. */
+function settle(id: CityId, env: Env): boolean {
+  const state = ASKED[id]
+  const key = env.highlight !== null && ROWS[id].includes(env.highlight) ? env.highlight : null
+  if (key) state.asked = true
+  state.seal.settle(env, key)
+  state.tablet.settle(env, state.asked ? 'tablet' : null)
+  return state.seal.busy || state.tablet.busy
+}
+
+/** Forgets what was asked: for tests. */
+export function resetAsked(): void {
+  for (const state of Object.values(ASKED)) {
+    state.seal.reset()
+    state.tablet.reset()
+    state.asked = false
+  }
+}
+
+/** The seal with what stands in it: its letters are lettering (see sealLabels), a mark is stamped here. */
+function drawCitySeal(g: G, env: Env, s: Sheet, id: CityId, y: number): void {
+  drawSeal(g, s.axis, y, SEAL_RADIUS)
+  const { seal } = ASKED[id]
+  const mark = seal.shown ? LIFE_STAMPS[seal.shown] : undefined
+  if (mark) drawStamp(g, env, mark, s.axis, y, seal.level)
+}
+
+/** The arms of a city's seal: the one on the side of the text ends at the tablet. */
+function armsOf(id: CityId, s: Sheet): readonly Arm[] {
+  const p = s.plaque
+  if (!p) return ARMS[id]
+  const side = p.x > s.axis ? 1 : -1
+  return ARMS[id].map((arm) => (arm.side === side ? { ...arm, to: { x: side > 0 ? p.x : p.x + p.w, y: p.y + p.h * 0.66 } } : arm))
+}
+
+/** How far the corners of the tablet are cut. */
+/** How dark the fine rule of a tablet is: a row of it comes out as hyphens, a column as colons. */
+const FINE = { across: 0.2, down: 0.15 } as const
+
+/**
+ * The tablet over a city's list: the seal unrolled. A bold rule and a fine one inside it, like the seal's two
+ * rings, the corners cut. It is set on the grid of the characters, cell for cell, so its rules come out as
+ * clean rows and columns; the words in it are the page's (src/gloss.ts). Paper until a row is first asked.
+ */
+function drawTablet(g: G, env: Env, s: Sheet, id: CityId): void {
+  const p = s.plaque
+  const level = ASKED[id].tablet.level
+  if (!p || level <= 0) return
+  const cw = env.cell
+  const ch = env.cell * 2
+  const x = Math.round(p.x / cw) * cw
+  const y = Math.round(p.y / ch) * ch
+  const cols = Math.round(p.w / cw)
+  const rows = Math.round(p.h / ch)
+  const cells = (c: number, r: number, across: number, down: number, tone: number): void => {
+    g.fillStyle = tone > 0 ? ink(tone) : PAPER
+    g.fillRect(x + c * cw, y + r * ch, across * cw, down * ch)
+  }
+  g.save()
+  // Multiplied, not set: the renderer draws the whole scene once more, pale, as its shadow.
+  g.globalAlpha *= level
+  // the paper of the plate: whatever runs behind it ends at its edge
+  cells(4, 0, cols - 8, rows, 0)
+  cells(2, 1, cols - 4, rows - 2, 0)
+  cells(0, 2, cols, rows - 4, 0)
+  // the bold rule: a row high, two characters wide, a step at each corner
+  for (const r of [0, rows - 1]) cells(4, r, cols - 8, 1, 1)
+  for (const c of [0, cols - 2]) cells(c, 2, 2, rows - 4, 1)
+  for (const r of [1, rows - 2]) for (const c of [2, cols - 4]) cells(c, r, 2, 1, 1)
+  // the fine rule inside it
+  for (const r of [1, rows - 2]) cells(6, r, cols - 12, 1, FINE.across)
+  for (const c of [3, cols - 4]) cells(c, 3, 1, rows - 6, FINE.down)
+  for (const r of [2, rows - 3]) for (const c of [4, cols - 6]) cells(c, r, 2, 1, FINE.across)
+  g.restore()
+}
 function sealLabels(env: Env, s: Sheet, id: 'mainz' | 'darmstadt' | 'berlin', y: number): Label[] {
   const spec = SEALS[id]
-  const r = sealRadius(env)
+  const r = SEAL_RADIUS
   // The lettering stands on the side away from the text block.
   const side = env.narrow ? -1 : s.zone && s.zone.x > s.axis ? -1 : 1
   const x = s.axis + side * (r + 16)
   const align = side < 0 ? 'end' : 'start'
-  const out: Label[] = [{ text: spec.symbol, x: s.axis, y, align: 'middle', size: r < 32 ? 11 : 13, spacing: 0.4 }]
+  const out: Label[] = []
+  // The two letters give way to a mark.
+  settle(id, env)
+  if (ASKED[id].seal.shown === null) out.push({ text: spec.symbol, x: s.axis, y, align: 'middle', size: 14, spacing: 0.4 })
   if (env.narrow) {
     out.push({ text: spec.name, x, y, align: 'end', spacing: 2.4 })
     out.push({ text: spec.years, x: s.axis + r + 16, y, align: 'start', tone: 'grey' })
@@ -192,21 +289,26 @@ export function resetBell(): void {
   bell.sounds = []
 }
 
-export const mainz: Scene = {
+/** The frames a second the river needs. */
+const RIVER_FPS = 10
+
+export const mainz: Scene & { fps: number } = {
   id: 'mainz',
   plates: [CITY_PLATE.mainz],
-  fps: 10,
+  // Raised while a mark or the tablet surfaces.
+  fps: RIVER_FPS,
   height: HEIGHT.mainz,
   draw(g, env) {
     const s = sheet('mainz', env)
     const at = mainzLayout(env, s)
-    const r = sealRadius(env)
+    settle('mainz', env)
     drawRhine(g, env, at.dom, at.water)
     drawPlate(g, env, at.dom)
     clearZone(g, s)
-    drawArms(g, env, s, ARMS.mainz, at.seal)
+    drawArms(g, env, s, armsOf('mainz', s), at.seal)
     drawTrunk(g, s, 0, env.h, [at.seal])
-    drawSeal(g, s.axis, at.seal, r)
+    drawCitySeal(g, env, s, 'mainz', at.seal)
+    drawTablet(g, env, s, 'mainz')
   },
   labels(env) {
     const s = sheet('mainz', env)
@@ -230,7 +332,8 @@ export const mainz: Scene = {
     // True, so that the renderer comes round at once and plays it.
     return true
   },
-  step() {
+  step(env) {
+    mainz.fps = settle('mainz', env) ? 30 : RIVER_FPS
     if (bell.sounds.length === 0) return
     const out = bell.sounds
     bell.sounds = []
@@ -238,18 +341,25 @@ export const mainz: Scene = {
   },
 }
 
-export const darmstadt: Scene = {
+export const darmstadt: Scene & { fps: number } = {
   id: 'darmstadt',
   plates: [CITY_PLATE.darmstadt],
+  // Raised while a mark or the tablet surfaces; otherwise the scene stands.
+  fps: 0,
   height: HEIGHT.darmstadt,
   draw(g, env) {
     const s = sheet('darmstadt', env)
     const at = gateLayout(env, s)
+    settle('darmstadt', env)
     drawPlate(g, env, at.gate)
     clearZone(g, s)
-    drawArms(g, env, s, ARMS.darmstadt, at.seal)
+    drawArms(g, env, s, armsOf('darmstadt', s), at.seal)
     drawTrunk(g, s, 0, env.h, [at.seal])
-    drawSeal(g, s.axis, at.seal, sealRadius(env))
+    drawCitySeal(g, env, s, 'darmstadt', at.seal)
+    drawTablet(g, env, s, 'darmstadt')
+  },
+  step(env) {
+    darmstadt.fps = settle('darmstadt', env) ? 30 : 0
   },
   labels(env) {
     const s = sheet('darmstadt', env)
@@ -257,21 +367,27 @@ export const darmstadt: Scene = {
   },
 }
 
-export const berlin: Scene = {
+export const berlin: Scene & { fps: number } = {
   id: 'berlin',
   plates: [CITY_PLATE.berlin],
+  fps: 0,
   height: HEIGHT.berlin,
   draw(g, env) {
     const s = sheet('berlin', env)
     const at = parkLayout(env, s)
     const wall = at.park.y + at.park.h * PLATES.berlin.top
-    drawArms(g, env, s, ARMS.berlin, at.seal)
+    settle('berlin', env)
+    drawArms(g, env, s, armsOf('berlin', s), at.seal)
     drawTrunk(g, s, 0, wall + 6, [at.seal, wall])
-    drawSeal(g, s.axis, at.seal, sealRadius(env))
+    drawCitySeal(g, env, s, 'berlin', at.seal)
     const park = drawPlate(g, env, at.park)
     clearZone(g, s)
     // Under the lawn the trunk goes on.
     drawTrunk(g, s, park ? at.park.y + at.park.h * 0.95 : wall, env.h, [])
+    drawTablet(g, env, s, 'berlin')
+  },
+  step(env) {
+    berlin.fps = settle('berlin', env) ? 30 : 0
   },
   labels(env) {
     const s = sheet('berlin', env)

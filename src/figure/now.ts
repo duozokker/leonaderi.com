@@ -8,6 +8,7 @@
 import type { CircuitLayer, CircuitNode } from '../circuit/layer.ts'
 import type { Env, Label, PointerInput, Scene } from '../ascii/types.ts'
 import { type G, PAPER, TAU, clamp, disc, ink, line, mod, ring } from './ink.ts'
+import { PRODUCT_STAMPS, createSurface, drawStamp, stampSquare } from './stamps.ts'
 import { type Circle, HEIGHT, ORBIT, type Rect, type Sheet, drawTrunk, openRing, sheet, vesselRadius } from './sheet.ts'
 
 /** The nine products, clockwise from the top. The order is part of the contract with the circuit. */
@@ -162,66 +163,20 @@ function scaleAngle(date: Date): number {
 
 /* The mark in the middle */
 
-/** The plate of a product's mark: a small rough stamp, `MARK_BLOCKS` blocks across. */
-const markPlate = (symbol: string): string => `mark-${symbol.toLowerCase()}`
-
-export const MARK_PLATES: readonly string[] = SYMBOLS.map(markPlate)
-
-/** A stamp is this many blocks across; a block is two characters wide and one high. */
+/** A product's stamp is this many blocks across; a block is two characters wide and one high. */
 export const MARK_BLOCKS = 16
-/** Seconds a mark takes to surface, and to sink again. */
-const RISE = 0.2
-const SINK = 0.14
 
-/** The mark on show, how far it has surfaced (0 to 1), and whether it is still on its way. */
-const stage = { shown: null as string | null, level: 0, at: 0, busy: false }
+/** The mark on show in the middle, and how far it has surfaced. */
+const stage = createSurface()
 
-/** Moves the mark towards what `env.highlight` asks for. Safe to call more than once for the same moment. */
+/** Moves the mark towards what `env.highlight` asks for. */
 function settle(env: Env): void {
-  const want = env.highlight !== null && (SYMBOLS as readonly string[]).includes(env.highlight) ? env.highlight : null
-  if (env.still) {
-    // No motion: the mark is there, or it is not.
-    stage.shown = want
-    stage.level = want ? 1 : 0
-    stage.busy = false
-    return
-  }
-  const dt = stage.busy ? clamp(env.t - stage.at, 0, 0.1) : 0
-  stage.at = env.t
-  if (stage.shown === want && want !== null) stage.level = Math.min(1, stage.level + dt / RISE)
-  else {
-    // Another mark, or none: the one on show sinks first.
-    stage.level = Math.max(0, stage.level - dt / SINK)
-    if (stage.level === 0) stage.shown = want
-  }
-  stage.busy = stage.shown !== want || stage.level !== (want ? 1 : 0)
+  stage.settle(env, env.highlight !== null && env.highlight in PRODUCT_STAMPS ? env.highlight : null)
 }
 
 /** Forgets the mark: for tests. */
 export function resetMark(): void {
-  stage.shown = null
-  stage.level = 0
-  stage.busy = false
-}
-
-/** The square a mark is stamped into: on the grid of the characters, so its blocks stay whole. */
-function markSquare(env: Env, p: Parts): { x: number; y: number; side: number } {
-  const block = env.cell * 2
-  const side = MARK_BLOCKS * block
-  return { x: Math.round((p.c.x - side / 2) / block) * block, y: Math.round((p.c.y - side / 2) / block) * block, side }
-}
-
-function drawMark(g: G, env: Env, p: Parts, symbol: string, level: number): void {
-  const image = env.plates[markPlate(symbol)]
-  if (!image) return
-  const at = markSquare(env, p)
-  g.save()
-  // Multiplied, not set: the renderer draws the whole scene once more, pale, as its shadow.
-  g.globalAlpha *= level
-  // Block by block: a stamp, not a picture.
-  g.imageSmoothingEnabled = false
-  g.drawImage(image, at.x, at.y, at.side, at.side)
-  g.restore()
+  stage.reset()
 }
 
 /* Drawing */
@@ -297,9 +252,10 @@ export function drawGreatCircle(g: G, env: Env, s: Sheet): void {
   }
 
   // The centre: a ring and the gnomon. While a product's mark stands there, they step back for it.
-  const calm = stage.shown && env.plates[markPlate(stage.shown)] ? 1 - stage.level : 1
-  if (calm < 1) {
-    const at = markSquare(env, p)
+  const mark = stage.shown ? PRODUCT_STAMPS[stage.shown] : undefined
+  const calm = mark ? 1 - stage.level : 1
+  if (mark && calm < 1) {
+    const at = stampSquare(env, mark, p.c.x, p.c.y)
     g.fillStyle = PAPER
     g.fillRect(at.x - 6, at.y - 6, at.side + 12, at.side + 12)
   }
@@ -326,7 +282,7 @@ export function drawGreatCircle(g: G, env: Env, s: Sheet): void {
     }
     disc(g, x, y, gnomon, ink(calm))
   }
-  if (calm < 1 && stage.shown) drawMark(g, env, p, stage.shown, stage.level)
+  if (mark) drawStamp(g, env, mark, p.c.x, p.c.y, stage.level)
 
   // The vessels: clear inside, for a label and for whatever the circuit draws around it.
   const width = Math.max(3, r * 0.008)
@@ -466,7 +422,6 @@ const LETTER = 9 * 0.6 + 1.4
 
 export const now: Scene & { fps: number } = {
   id: 'now',
-  plates: MARK_PLATES,
   // Raised while a mark surfaces or sinks, so that it does so smoothly; otherwise the scene steps with the seconds.
   fps: 0,
   height: HEIGHT.now,

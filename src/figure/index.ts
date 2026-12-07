@@ -15,5 +15,6 @@ export const scenes: readonly Scene[] = [sky, ways['way-mainz'], mainz, ways['wa
 export const stillScenes: readonly Scene[] = scenes.map((scene) => (scene.id in bareWays ? bareWays[scene.id as keyof typeof bareWays] : scene))
 
 export { CITY_PLATE, PLATES } from './cities.ts'
-export { type FigureNode, MARK_BLOCKS, MARK_PLATES, SYMBOLS, TEETH, nowClear, nowNodes, toothedRing } from './now.ts'
+export { type FigureNode, MARK_BLOCKS, SYMBOLS, TEETH, nowClear, nowNodes, toothedRing } from './now.ts'
 export { CITY_HEIGHT, ORDER, TEXT, WAY_HEIGHT } from './sheet.ts'
+export { LIFE_STAMPS, PRODUCT_STAMPS } from './stamps.ts'

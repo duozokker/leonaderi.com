@@ -207,8 +207,8 @@ button:focus-visible {
 }
 
 /* What a row knows beyond its line. Without scripts it stands under the row. With them (src/gloss.ts) it is kept
-   for readers who do not see until the row is asked: in the city lists it is then laid on the sheet as a slip
-   beside the pointer; in the bottom block it is written into the slot under the list. */
+   for readers who do not see until the row is asked: in a city it is then written on the tablet over the list;
+   in the bottom block into the slot under the list. */
 .rows .more,
 .works .more {
   grid-column: 2;
@@ -237,23 +237,46 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-/* The slip: a scrap of the same paper laid on the sheet, the one thing allowed to lie over text and figure.
-   It comes and goes at once and never takes the pointer. */
-.slip {
-  position: fixed;
+/* The tablet of a city: three lines over the list, where the line of the row last asked is written. It is paper
+   until a row is asked. Its frame is drawn by the figure, in characters (src/figure/cities.ts draws it at the
+   same place: the column's width, 102px high, 28px above the heading; see PLAQUE in src/figure/sheet.ts). */
+.plaque {
+  position: absolute;
   left: 0;
-  top: 0;
-  z-index: 10;
-  max-width: min(calc(36ch + 26px), calc(100vw - 32px));
-  padding: 8px 12px;
-  border: 1px solid var(--ink);
-  background: var(--paper);
-  color: var(--ink);
-  pointer-events: none;
+  bottom: calc(100% + 30px);
+  width: 100%;
+  height: 114px;
+  margin: 0;
+  padding: 21px 22px;
+  overflow: hidden;
+  color: var(--grey);
 }
 
-.slip[hidden] {
+.plaque[hidden] {
   display: none;
+}
+
+/* the frame the page sets itself, where the figure cannot (phones) */
+.plaque .frame {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  font: 400 10px / 12px 'JetBrains Mono', 'JetBrains Mono Fallback', monospace;
+  font-kerning: none;
+  letter-spacing: 0;
+  white-space: pre;
+  font-synthesis: none;
+  text-rendering: optimizeSpeed;
+  transform-origin: 0 0;
+  transform: scale(0.5);
+  /* its own layer, like the figure: grey antialiasing */
+  will-change: transform;
+  color: var(--ink);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* three lines are kept free, so the sheet does not move when one is written */
@@ -437,6 +460,25 @@ button:focus-visible {
     width: auto;
     max-width: 40ch;
     padding: calc(var(--row) * 3) var(--edge) var(--row);
+  }
+
+  /* the tablet stands under the list, in the flow; its room is kept from the start, so nothing moves */
+  .plaque {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    /* a line more than on a wide window: a narrow phone breaks the longest of them into four */
+    height: 138px;
+    margin-top: var(--row);
+  }
+
+  .plaque.asked .frame {
+    display: block;
+  }
+
+  /* on a phone the longest line of a product breaks into four: room for it, so the sheet does not move */
+  .gloss {
+    min-height: calc(var(--row) * 4);
   }
 
   .still.wide {

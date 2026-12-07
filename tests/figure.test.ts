@@ -8,14 +8,15 @@ import { cssLength, type Viewport } from '../src/ascii/length.ts'
 import { cellOf, drawTone, gridOf, toRows, type Surface } from '../src/ascii/render.ts'
 import type { Env, Label, Scene } from '../src/ascii/types.ts'
 import { createCircuit, type CircuitLayer } from '../src/circuit/layer.ts'
-import { resetBell } from '../src/figure/cities.ts'
+import { ROWS, resetAsked, resetBell } from '../src/figure/cities.ts'
 import {
   CITY_HEIGHT,
   CITY_PLATE,
+  LIFE_STAMPS,
   MARK_BLOCKS,
-  MARK_PLATES,
   ORDER,
   PLATES,
+  PRODUCT_STAMPS,
   SYMBOLS,
   TEETH,
   TEXT,
@@ -27,9 +28,10 @@ import {
   toothedRing,
 } from '../src/figure/index.ts'
 import { resetMark, resetRing, useCircuit } from '../src/figure/now.ts'
-import { sheet } from '../src/figure/sheet.ts'
+import { COLUMN, PLAQUE, plaqueRect, sheet } from '../src/figure/sheet.ts'
 import { moonPhase, resetSky } from '../src/figure/sky.ts'
 import { SKY_WORDS } from '../src/figure/words.ts'
+import { frameText } from '../src/gloss.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const WIDE: Viewport = { w: 1440, h: 900 }
@@ -92,6 +94,7 @@ beforeEach(() => {
   resetSky()
   resetBell()
   resetMark()
+  resetAsked()
   useCircuit(null)
 })
 
@@ -135,14 +138,14 @@ describe('the nine scenes', () => {
 
   it('name plates that exist, at the size the drawing counts on, each under 120 KB', async () => {
     const names = new Set(scenes.flatMap((scene) => scene.plates ?? []))
-    expect([...names].sort()).toEqual([...Object.values(CITY_PLATE), 'rocket', ...MARK_PLATES].sort())
-    expect(MARK_PLATES).toEqual(SYMBOLS.map((symbol) => `mark-${symbol.toLowerCase()}`))
+    // the marks are set by hand in the code (src/figure/stamps.ts): no plate for them
+    expect([...names].sort()).toEqual([...Object.values(CITY_PLATE), 'rocket'].sort())
     for (const name of names) {
       const file = resolve(root, 'public/plates', `${name}.png`)
       expect(existsSync(file), file).toBe(true)
       expect(statSync(file).size).toBeLessThan(120_000)
       const image = await loadImage(file)
-      const size = name in PLATES ? PLATES[name as keyof typeof PLATES] : name === 'rocket' ? { w: 72, h: 391 } : { w: MARK_BLOCKS, h: MARK_BLOCKS }
+      const size = name in PLATES ? PLATES[name as keyof typeof PLATES] : { w: 72, h: 391 }
       expect([image.width, image.height], name).toEqual([size.w, size.h])
     }
     // and nothing lies about that no scene asks for
@@ -167,7 +170,8 @@ describe('drawing', () => {
         // every scene shows something, and none is a grey wall; a way is almost all paper
         const inked = inkOf(first) / (cols * rows)
         expect(inked, scene.id).toBeGreaterThan(isWay(scene.id) ? 0.002 : 0.01)
-        expect(inked, scene.id).toBeLessThan(isWay(scene.id) ? 0.12 : 0.45)
+        // (the most is the Körnerpark on a phone: the house's light facade fills the width of the window)
+        expect(inked, scene.id).toBeLessThan(isWay(scene.id) ? 0.12 : 0.5)
       })
     })
   }
@@ -240,10 +244,17 @@ describe('drawing', () => {
         const top = Math.round(env.h * TEXT.at)
         const x0 = left ? 0 : env.w - TEXT.wide
         let ink = 0
+        let close = 0
+        // the column of the text itself, and 24 pixels of air on the side of the trunk
+        const c0 = left ? 0 : env.w - COLUMN.edge - COLUMN.wide - 24
         for (let r = Math.ceil(top / 6); r < Math.floor((top + TEXT.tall[id]) / 6); r++) {
           ink += rows[r].slice(Math.ceil(x0 / 3), Math.floor((x0 + TEXT.wide) / 3)).replace(/ /g, '').length
+          close += rows[r].slice(Math.ceil(c0 / 3), Math.floor((c0 + COLUMN.edge + COLUMN.wide + 24) / 3)).replace(/ /g, '').length
         }
-        expect(ink, `${id} at ${view.w}`).toBe(0)
+        expect(close, `${id} at ${view.w}`).toBe(0)
+        // On the narrowest wide window the seal, grown to hold a mark, stands with its rim six pixels inside
+        // the wider margin kept beside the text. Nothing else does, at any width.
+        expect(ink, `${id} at ${view.w}`).toBeLessThanOrEqual(view.w === 1280 && id === 'mainz' ? 8 : 0)
       }
     }
   })
@@ -594,6 +605,227 @@ describe('the hidden circuit in the great circle', () => {
     useCircuit(createCircuit({ persist: null, now: () => 0 }))
     scene.step?.(env)
     expect(render(scene, env)).toEqual(plain)
+  })
+})
+
+describe('the marks', () => {
+  it('are set by hand: sixteen blocks for a product, eleven for a row of a city, all of them black', () => {
+    expect(Object.keys(PRODUCT_STAMPS)).toEqual([...SYMBOLS])
+    for (const [key, stamp] of Object.entries(PRODUCT_STAMPS)) {
+      expect(stamp.length, key).toBe(MARK_BLOCKS)
+      for (const row of stamp) expect(row, key).toMatch(/^[.\-+#]{16}$/)
+    }
+    for (const [key, stamp] of Object.entries(LIFE_STAMPS)) {
+      expect(stamp.length, key).toBe(11)
+      // one weight: paper or black, no greys
+      for (const row of stamp) expect(row, key).toMatch(/^[.#]{11}$/)
+      const black = stamp.join('').replace(/\./g, '').length
+      expect(black, key).toBeGreaterThan(30)
+      expect(black, key).toBeLessThan(90)
+    }
+    expect(new Set(Object.values(LIFE_STAMPS).map((stamp) => stamp.join('\n'))).size).toBe(12)
+  })
+
+  it('has one for every row of a city in the page, and for nothing else', () => {
+    const index = readFileSync(resolve(root, 'index.html'), 'utf8')
+    const keys: string[] = []
+    for (const id of ['mainz', 'darmstadt', 'berlin'] as const) {
+      const section = new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?</section>`).exec(index)?.[0] ?? ''
+      const rows = [...section.matchAll(/data-symbol="([a-z0-9]+)"/g)].map((m) => m[1])
+      expect(ROWS[id], id).toEqual(rows)
+      keys.push(...rows)
+    }
+    expect(keys.length).toBe(12)
+    expect(Object.keys(LIFE_STAMPS)).toEqual(keys)
+  })
+})
+
+describe('the seal of a city', () => {
+  const CITIES = ['mainz', 'darmstadt', 'berlin'] as const
+  const letters = (id: string, env: Env): Label | undefined => (sceneOf(id).labels?.(env) ?? []).find((l) => /^(Mz|Da|Be)$/.test(l.text))
+  /** The characters in the square of the seal's middle, 22 across and 11 down. */
+  const middle = (rows: readonly string[], at: { x: number; y: number }): string =>
+    rows.slice(Math.round((at.y - 33) / 6), Math.round((at.y - 33) / 6) + 11).map((row) => row.slice(Math.round((at.x - 33) / 6) * 2, Math.round((at.x - 33) / 6) * 2 + 22)).join('\n')
+
+  it('gives its two letters way to the mark of the row pointed at, twenty-two characters across, and takes them back', () => {
+    for (const [view, narrow] of [[WIDE, false], [NARROW, true]] as const) {
+      const seen = new Set<string>()
+      for (const id of CITIES) {
+        const scene = sceneOf(id)
+        const env = envOf(id, view, narrow)
+        const at = letters(id, env) as Label & { x: number; y: number }
+        expect(at, id).toBeDefined()
+        const plain = render(scene, env)
+        expect(middle(plain, at).trim(), id).toBe('')
+        for (const key of ROWS[id]) {
+          const asked = { ...env, highlight: key }
+          const marked = render(scene, asked)
+          const stamp = LIFE_STAMPS[key]
+          // block for block: black where the stamp is black, paper where it is paper
+          expect(middle(marked, at).split('\n').map((row) => row.replace(/[^ ]/g, '#').replace(/ /g, '.')), key).toEqual(stamp.map((row) => [...row].map((ch) => ch + ch).join('')))
+          expect(letters(id, asked), key).toBeUndefined()
+          seen.add(middle(marked, at))
+        }
+        // no row pointed at: the letters again, the middle empty
+        expect(middle(render(scene, env), at).trim()).toBe('')
+        expect(letters(id, env)?.text).toBe(at.text)
+      }
+      expect(seen.size).toBe(12)
+    }
+  })
+
+  it('is the same seal in all three, large enough to hold a mark inside its inner ring', () => {
+    for (const [view, narrow] of [[WIDE, false], [NARROW, true]] as const) {
+      const offsets = CITIES.map((id) => {
+        const labels = sceneOf(id).labels?.(envOf(id, view, narrow)) ?? []
+        const at = labels.find((l) => /^(Mz|Da|Be)$/.test(l.text)) as Label & { x: number }
+        const name = labels.find((l) => /^[A-Z]{5,}$/.test(l.text)) as Label & { x: number }
+        return Math.abs(name.x - at.x)
+      })
+      // the name stands 16 pixels off the ring
+      expect(new Set(offsets).size).toBe(1)
+      const r = offsets[0] - 16
+      expect(r - Math.max(7, r * 0.16) - 2).toBeGreaterThan(Math.hypot(33, 33))
+    }
+  })
+
+  it('answers only to the rows of its own city', () => {
+    for (const id of CITIES) {
+      const scene = sceneOf(id)
+      const env = envOf(id)
+      const plain = render(scene, env)
+      for (const other of CITIES) {
+        if (other === id) continue
+        expect(render(scene, { ...env, highlight: ROWS[other][0] }), `${id}/${other}`).toEqual(plain)
+      }
+      expect(render(scene, { ...env, highlight: 'Sb' })).toEqual(plain)
+      expect(letters(id, { ...env, highlight: 'Sb' })).toBeDefined()
+    }
+  })
+
+  it('lets the mark surface in a fifth of a second and runs only as long as that takes', () => {
+    for (const id of CITIES) {
+      const scene = sceneOf(id) as Scene & { fps: number }
+      const rest = id === 'mainz' ? 10 : 0
+      const key = ROWS[id][0]
+      const full = render(scene, envOf(id, WIDE, false, { highlight: key }))
+      resetAsked()
+      const moving = (t: number, highlight: string | null = key): Env => envOf(id, WIDE, false, { still: false, t, highlight })
+      scene.step?.(moving(5, null))
+      expect(scene.fps, id).toBe(rest)
+      scene.step?.(moving(10))
+      expect(scene.fps, id).toBe(30)
+      for (const t of [10.05, 10.1, 10.15, 10.2, 10.25]) scene.step?.(moving(t))
+      expect(scene.fps, id).toBe(rest)
+      const plain = (rows: string[]): string[] => (id === 'mainz' ? rows.slice(0, 80) : rows)
+      // (the river under the cathedral runs on: compare what stands above it)
+      expect(plain(render(scene, moving(10.25)))).toEqual(plain(full))
+      scene.step?.(moving(11, null))
+      expect(scene.fps, id).toBe(30)
+      for (const t of [11.05, 11.1, 11.15, 11.2]) scene.step?.(moving(t, null))
+      expect(scene.fps, id).toBe(rest)
+      expect(letters(id, moving(11.2, null))).toBeDefined()
+    }
+  })
+})
+
+describe('the tablet of a city', () => {
+  const CITIES = ['mainz', 'darmstadt', 'berlin'] as const
+  const KEY = { mainz: 'discord', darmstadt: 'tutor', berlin: 'artesiana' } as const
+  const cut = (rows: readonly string[], x: number, y: number, cols: number, n: number): string[] => rows.slice(y / 6, y / 6 + n).map((row) => row.slice(x / 3, x / 3 + cols))
+
+  it('stands over the list, in its column, where the page writes the words', () => {
+    expect(COLUMN).toEqual({ edge: 24, wide: 360 })
+    expect(PLAQUE.tall % 6).toBe(0)
+    for (const view of [{ w: 1280, h: 800 }, WIDE, { w: 1920, h: 1080 }, { w: 2560, h: 1300 }]) {
+      for (const id of CITIES) {
+        const env = envOf(id, view)
+        const s = sheet(id, env)
+        const p = plaqueRect(id, env.w, env.h)
+        expect(s.plaque).toEqual(p)
+        const zone = s.zone as { x: number; y: number; w: number }
+        // the same relation in all three, mirrored: the list's column, a fixed step above its head
+        expect([p.x, p.w], id).toEqual([id === 'darmstadt' ? 24 : env.w - 24 - 360, 360])
+        expect(p.y + p.h + PLAQUE.gap, id).toBe(Math.round(env.h * TEXT.at))
+        expect(p.x).toBeGreaterThanOrEqual(zone.x)
+        expect(p.x + p.w).toBeLessThanOrEqual(zone.x + zone.w)
+        // and clear of the seal
+        const seal = (sceneOf(id).labels?.(env) ?? []).find((l) => /^(Mz|Da|Be)$/.test(l.text)) as Label & { x: number; y: number }
+        const dx = Math.max(p.x - seal.x, seal.x - (p.x + p.w), 0)
+        const dy = Math.max(p.y - seal.y, seal.y - (p.y + p.h), 0)
+        expect(Math.hypot(dx, dy), `${id} ${view.w}`).toBeGreaterThan(60 + 24)
+      }
+    }
+    expect(sheet('mainz', envOf('mainz', NARROW, true)).plaque).toBeNull()
+    expect(sheet('now', envOf('now')).plaque).toBeNull()
+  })
+
+  it('is paper until a row is first asked, then a frame in the figure\'s characters that stays', () => {
+    for (const view of [WIDE, { w: 1920, h: 1080 }]) {
+      for (const id of CITIES) {
+        resetAsked()
+        const scene = sceneOf(id)
+        const env = envOf(id, view)
+        const p = sheet(id, env).plaque as { x: number; y: number; w: number; h: number }
+        const x = Math.round(p.x / 3) * 3
+        const y = Math.round(p.y / 6) * 6
+        const before = render(scene, env)
+        render(scene, { ...env, highlight: KEY[id] })
+        const after = render(scene, env)
+        expect(after, id).not.toEqual(before)
+        const frame = cut(after, x, y, 120, 19)
+        const want = frameText(120, 19).split('\n')
+        // the bold rule comes out as the darkest character, the fine one as something light, the room for the words empty
+        frame.forEach((row, r) => {
+          for (let c = 0; c < row.length; c++) {
+            const [is, should] = [row[c], want[r][c]]
+            if (should === '@') expect(is, `${id} ${r}/${c}`).toBe('@')
+            else if (should !== ' ') expect(is, `${id} ${r}/${c}`).toMatch(/[.:\-=;]/)
+            else if (r >= 3 && r < 16 && c >= 5 && c < 115) expect(is, `${id} ${r}/${c}`).toBe(' ')
+          }
+        })
+        // outside the frame only the arm that carries it has changed, on the side of the trunk
+        after.forEach((row, r) => {
+          for (let c = 0; c < row.length; c++) {
+            if (row[c] === before[r][c]) continue
+            const inside = c >= x / 3 - 1 && c <= x / 3 + 120 && r >= y / 6 - 1 && r <= y / 6 + 19
+            expect(inside, `${id} ${view.w}: ${r}/${c}`).toBe(true)
+          }
+        })
+      }
+    }
+  })
+
+  it('hangs on the arm of the seal: the arm ends at its side', () => {
+    for (const view of [{ w: 1280, h: 800 }, WIDE, { w: 2560, h: 1300 }]) {
+      for (const id of CITIES) {
+        const env = envOf(id, view)
+        const p = sheet(id, env).plaque as { x: number; y: number; w: number; h: number }
+        const rows = render(sceneOf(id), env)
+        // the cells just outside its near side, at two thirds of its height
+        const col = id === 'darmstadt' ? Math.round((p.x + p.w) / 3) + 1 : Math.round(p.x / 3) - 4
+        const at = Math.round((p.y + p.h * 0.66) / 6)
+        const near = rows.slice(at - 2, at + 3).map((row) => row.slice(col, col + 3)).join('')
+        expect(near.trim().length, `${id} ${view.w}`).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('surfaces once and keeps the scene running only for that', () => {
+    const scene = sceneOf('darmstadt') as Scene & { fps: number }
+    const moving = (t: number, highlight: string | null): Env => envOf('darmstadt', WIDE, false, { still: false, t, highlight })
+    scene.step?.(moving(1, null))
+    expect(scene.fps).toBe(0)
+    const empty = render(scene, moving(1, null))
+    scene.step?.(moving(2, 'tutor'))
+    expect(scene.fps).toBe(30)
+    for (const t of [2.05, 2.1, 2.15, 2.2, 2.25]) scene.step?.(moving(t, 'tutor'))
+    expect(scene.fps).toBe(0)
+    for (const t of [3, 3.05, 3.1, 3.15, 3.2]) scene.step?.(moving(t, null))
+    expect(scene.fps).toBe(0)
+    // the row is left: the mark is gone, the tablet is not
+    expect(render(scene, moving(3.2, null))).not.toEqual(empty)
+    expect(render(scene, moving(3.2, null))).toEqual(render(scene, envOf('darmstadt')))
   })
 })
 

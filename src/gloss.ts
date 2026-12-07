@@ -1,19 +1,15 @@
 /**
  * Every row says less than it knows. Its second line (.more) is in the page for readers without scripts, for
  * screen readers and for crawlers; with scripts it stays out of sight until the row is asked. Nothing on the
- * sheet moves when it is shown.
+ * sheet moves when it is shown: every block has one fixed place where the line of the row last asked is written
+ * ([data-gloss]), and that place keeps its size.
  *
- * In the city lists (.rows) the line is laid on the sheet as a slip of paper: next to the pointer while the
- * pointer (mouse, pen) is over the row, following it; under the row while the keyboard's focus is in it, or
- * after a tap. One slip serves the whole page.
- *
- * In the bottom block the line of a product, or of one of the three header lines, is written into the one slot
- * under the list ([data-gloss]), which keeps its height and the last line until another row is asked.
+ * In the bottom block it is the slot under the list. In a city it is the tablet over the list (.plaque): paper
+ * until a row is first asked. On wide windows the figure draws the tablet's frame in its own characters (see
+ * src/figure/cities.ts); on phones, where the text does not lie over the figure, the frame is set here, in the
+ * same characters.
  */
 export function initGloss(root: ParentNode = document): void {
-  const lists = [...root.querySelectorAll<HTMLElement>('ul.rows')]
-  const rows = lists.flatMap((list) => [...list.children].flatMap((el) => (el instanceof HTMLElement ? (row(el) ?? []) : [])))
-  if (rows.length) slip(rows)
   root.querySelectorAll<HTMLElement>('[data-gloss]').forEach(slot)
 }
 
@@ -32,117 +28,16 @@ function reachable(r: Row): void {
   if (!r.el.querySelector('a[href], button')) r.el.tabIndex = 0
 }
 
-const OFFSET_X = 16
-const OFFSET_Y = 20
-const MARGIN = 8
-const GUTTER = 16
-
-function slip(rows: Row[]): void {
-  const paper = document.createElement('div')
-  paper.className = 'slip'
-  paper.setAttribute('aria-hidden', 'true') // the line is read in place, in its row
-  paper.hidden = true
-  document.body.append(paper)
-
-  let shown: Row | null = null
-  let anchored = false
-
-  const place = (x: number, y: number): void => {
-    paper.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
-  }
-
-  const show = (r: Row): void => {
-    if (shown !== r) {
-      shown?.el.classList.remove('open')
-      shown = r
-      r.el.classList.add('open')
-      paper.textContent = r.more.textContent ?? ''
-    }
-    paper.hidden = false
-  }
-
-  const hide = (): void => {
-    shown?.el.classList.remove('open')
-    shown = null
-    anchored = false
-    paper.hidden = true
-  }
-
-  // beside the pointer: right of it and below, or left of it and above where the window ends
-  const follow = (e: PointerEvent): void => {
-    const w = paper.offsetWidth
-    const h = paper.offsetHeight
-    let x = e.clientX + OFFSET_X
-    let y = e.clientY + OFFSET_Y
-    if (x + w > innerWidth - MARGIN) x = e.clientX - OFFSET_X - w
-    if (y + h > innerHeight - MARGIN) y = e.clientY - OFFSET_Y - h
-    place(Math.max(MARGIN, x), Math.max(MARGIN, y))
-  }
-
-  // under the row's text, left-aligned with it, or above the row where the window ends
-  const anchor = (): void => {
-    if (!shown) return
-    const text = shown.el.querySelector(':scope > :not(.when):not(.more)') ?? shown.el
-    const t = text.getBoundingClientRect()
-    const r = shown.el.getBoundingClientRect()
-    const h = paper.offsetHeight
-    // clear of the focus ring, and inside the page's gutter where the window is narrow
-    let y = r.bottom + 8
-    if (y + h > innerHeight - MARGIN) y = r.top - 8 - h
-    place(Math.max(GUTTER, Math.min(t.left, innerWidth - GUTTER - paper.offsetWidth)), y)
-  }
-
-  const pin = (r: Row): void => {
-    show(r)
-    anchored = true
-    anchor()
-  }
-
-  for (const r of rows) {
-    reachable(r)
-    r.el.addEventListener('pointerenter', (e) => {
-      if (e.pointerType === 'touch') return
-      anchored = false
-      show(r)
-      follow(e)
-    })
-    r.el.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'touch' || anchored) return
-      if (shown !== r) show(r)
-      follow(e)
-    })
-    r.el.addEventListener('pointerleave', (e) => {
-      if (e.pointerType !== 'touch' && shown === r && !anchored) hide()
-    })
-    // the keyboard's focus, not the focus a click leaves behind
-    r.el.addEventListener('focusin', (e) => {
-      if ((e.target as Element).matches(':focus-visible')) pin(r)
-    })
-    r.el.addEventListener('focusout', (e) => {
-      if (anchored && shown === r && !r.el.contains(e.relatedTarget as Node | null)) hide()
-    })
-  }
-
-  // a tap on a row lays its slip under it; a tap anywhere else takes it away (a link still goes where it goes)
-  document.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch') return
-    const el = (e.target as Element).closest<HTMLElement>('.rows > li')
-    const r = el ? rows.find((x) => x.el === el) : undefined
-    if (r) pin(r)
-    else if (shown) hide()
-  })
-  addEventListener('scroll', () => anchored && anchor(), { passive: true })
-  addEventListener('resize', () => anchored && anchor())
-
-  for (const list of new Set(rows.map((r) => r.el.closest('.text')))) list?.classList.add('glossed')
-}
-
 function slot(gloss: HTMLElement): void {
   const block = gloss.closest<HTMLElement>('.text')
   if (!block) return
-  const candidates = [...block.children, ...block.querySelectorAll('.works > li')]
+  const candidates = [...block.children, ...block.querySelectorAll('.works > li, .rows > li')]
   const rows = candidates.flatMap((el) => (el instanceof HTMLElement && !el.classList.contains('more') ? (row(el) ?? []) : []))
   if (!rows.length) return
+
+  // on a tablet the words stand in an element of their own, so that a frame can stand beside them
+  const tablet = gloss.classList.contains('plaque')
+  const line = tablet ? gloss.appendChild(document.createElement('span')) : gloss
 
   let open: Row | null = null
   const ask = (r: Row): void => {
@@ -150,12 +45,20 @@ function slot(gloss: HTMLElement): void {
     open?.el.classList.remove('open')
     open = r
     r.el.classList.add('open')
-    gloss.textContent = r.more.textContent ?? ''
+    line.textContent = r.more.textContent ?? ''
+    if (tablet && !gloss.classList.contains('asked')) {
+      gloss.classList.add('asked')
+      frame(gloss)
+    }
   }
   for (const r of rows) {
     reachable(r)
     r.el.addEventListener('pointerenter', (e) => {
       if (e.pointerType !== 'touch') ask(r)
+    })
+    // a finger: as soon as it comes down, like the mark in the figure
+    r.el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') ask(r)
     })
     r.el.addEventListener('focusin', () => ask(r))
     r.el.addEventListener('click', () => ask(r))
@@ -163,4 +66,46 @@ function slot(gloss: HTMLElement): void {
 
   gloss.hidden = false
   block.classList.add('glossed')
+}
+
+/** Width and height of a character of the figure, in pixels. */
+const CELL = { w: 3, h: 6 }
+
+/**
+ * The frame of a tablet where the figure cannot draw it (phones), in the figure's characters. It is set once
+ * the tablet is asked, and again when its size changes.
+ */
+function frame(tablet: HTMLElement): void {
+  const pre = document.createElement('pre')
+  pre.className = 'frame'
+  pre.setAttribute('aria-hidden', 'true')
+  tablet.prepend(pre)
+  let size = ''
+  const set = (): void => {
+    const cols = Math.floor(tablet.clientWidth / CELL.w)
+    const rows = Math.floor(tablet.clientHeight / CELL.h)
+    if (`${cols}x${rows}` === size || cols < 12 || rows < 8) return
+    size = `${cols}x${rows}`
+    pre.textContent = frameText(cols, rows)
+  }
+  set()
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(set).observe(tablet)
+}
+
+/**
+ * The characters of a frame `cols` wide and `rows` high: what the figure's tablet comes out as (drawTablet in
+ * src/figure/cities.ts), a bold rule with a step at each corner and a fine rule inside it.
+ */
+export function frameText(cols: number, rows: number): string {
+  const grid = Array.from({ length: rows }, () => Array<string>(cols).fill(' '))
+  const cells = (c: number, r: number, across: number, down: number, ch: string): void => {
+    for (let y = r; y < r + down; y++) for (let x = c; x < c + across; x++) if (grid[y]?.[x] !== undefined) grid[y][x] = ch
+  }
+  for (const r of [0, rows - 1]) cells(4, r, cols - 8, 1, '@')
+  for (const c of [0, cols - 2]) cells(c, 2, 2, rows - 4, '@')
+  for (const r of [1, rows - 2]) for (const c of [2, cols - 4]) cells(c, r, 2, 1, '@')
+  for (const r of [1, rows - 2]) cells(6, r, cols - 12, 1, '-')
+  for (const c of [3, cols - 4]) cells(c, 3, 1, rows - 6, ':')
+  for (const r of [2, rows - 3]) for (const c of [4, cols - 6]) cells(c, r, 2, 1, '-')
+  return grid.map((line) => line.join('')).join('\n')
 }

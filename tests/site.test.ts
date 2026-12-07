@@ -3,12 +3,16 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { injectScenes, MARKER } from '../build/scenes-plugin.ts'
 import type { SceneStill } from '../build/stills.ts'
+import { COLUMN, PLAQUE } from '../src/figure/sheet.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const read = (path: string): string => readFileSync(resolve(root, path), 'utf8')
 const index = read('index.html')
 const ORIGIN = 'https://www.leonaderi.com'
 const SCENES = ['sky', 'mainz', 'darmstadt', 'berlin', 'now']
+/** Between them the long ways: paper and trunk, a box and nothing else. */
+const WAYS = ['way-mainz', 'way-darmstadt', 'way-berlin', 'way-now']
+const ALL = ['sky', 'way-mainz', 'mainz', 'way-darmstadt', 'darmstadt', 'way-berlin', 'berlin', 'way-now', 'now']
 
 /** Every place a visitor may be sent to. A new link has to be added here on purpose. */
 const LINKS = [
@@ -85,20 +89,28 @@ describe('the page', () => {
     }
   })
 
-  it("lays a city row's line on the sheet as a slip, and keeps the slot under the products", () => {
+  it("writes a city row's line on the tablet over its list, and keeps the slot under the products", () => {
     for (const id of ['mainz', 'darmstadt', 'berlin']) {
       const section = new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?</section>`).exec(index)![0]
-      expect(section).not.toContain('data-gloss')
+      expect(section).toMatch(/<\/ul>\s*<p class="plaque" data-gloss aria-hidden="true" hidden><\/p>\s*<\/div>/)
     }
     const now = /<section[^>]*id="now"[\s\S]*?<\/section>/.exec(index)![0]
     expect(now).toMatch(/<\/ul>\s*<p class="gloss" data-gloss aria-hidden="true" hidden><\/p>\s*<\/header>/)
     const style = read('src/style.css')
     expect(style).toMatch(/\.glossed \.more \{[^}]*clip-path: inset\(50%\)/)
-    const slip = /\n\.slip \{([^}]*)\}/.exec(style)?.[1] ?? ''
-    expect(slip).toContain('position: fixed;')
-    expect(slip).toContain('pointer-events: none;')
-    expect(slip).not.toMatch(/shadow|radius|transition|animation/)
-    expect(read('src/print.css')).toMatch(/html body \.more,\nhtml body \.slip,/)
+    // a fixed place: nothing follows the pointer, nothing is laid over the sheet
+    expect(style).not.toMatch(/\.slip\b/)
+    expect(read('src/gloss.ts')).not.toMatch(/clientX|clientY|pointermove/)
+    const plaque = /\n\.plaque \{([^}]*)\}/.exec(style)?.[1] ?? ''
+    expect(plaque).toContain('position: absolute;')
+    expect(plaque).not.toMatch(/border|shadow|radius|transition|animation|background/)
+    // where the figure draws its frame
+    expect(plaque).toContain(`bottom: calc(100% + ${PLAQUE.gap}px);`)
+    expect(plaque).toContain(`height: ${PLAQUE.tall}px;`)
+    expect(style).toMatch(new RegExp(`\\.text \\{[^}]*left: var\\(--edge\\);[^}]*width: 40ch;`))
+    expect(style).toContain(`--edge: ${COLUMN.edge}px;`)
+    expect(COLUMN.wide).toBe(40 * 9)
+    expect(read('src/print.css')).toMatch(/html body \.more,\nhtml body \.plaque,/)
   })
 
   it('gives one follower count, the one Leo allows, and only in the hidden line', () => {
@@ -128,6 +140,13 @@ describe('the page', () => {
     expect(sections.every((at) => at > 0)).toBe(true)
     expect([...sections].sort((a, b) => a - b)).toEqual(sections)
     expect(index.indexOf('<footer')).toBeGreaterThan(sections[4])
+  })
+
+  it('has a box for every scene of the figure, in its order, the ways as bare sections between the places', () => {
+    expect([...index.matchAll(/data-scene="([a-z-]+)"/g)].map((m) => m[1])).toEqual(ALL)
+    for (const id of WAYS) {
+      expect(index).toContain(`<section class="scene way" aria-hidden="true">\n      <div class="fig" data-scene="${id}"><!-- scene:${id} --></div>\n    </section>`)
+    }
   })
 
   it('gives every scene one figure box after its text, as an image with a label', () => {
@@ -170,7 +189,7 @@ describe('the page', () => {
 
 describe('the stills in the page', () => {
   const still = (text: string) => ({ cols: 4, rows: 2, w: 12, h: 12, text, labels: '<span class="lb">A</span>', veil: null })
-  const stills: SceneStill[] = SCENES.map((id) => ({
+  const stills: SceneStill[] = ALL.map((id) => ({
     id,
     cell: 3,
     dark: id === 'sky',

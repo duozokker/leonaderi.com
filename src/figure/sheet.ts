@@ -38,6 +38,7 @@ const NARROW_HEIGHT: Record<Exclude<SceneId, 'sky'>, readonly [number, number]> 
 const narrowCss = ([a, b]: readonly [number, number]): string => (a === 0 ? `${b}px` : `calc(${Math.round(a * 100)}vw + ${b}px)`)
 
 const isWay = (id: SceneId): id is WayId => id.startsWith('way-')
+const isCity = (id: SceneId): id is CityId => id === 'mainz' || id === 'darmstadt' || id === 'berlin'
 
 export const HEIGHT = Object.fromEntries(
   ORDER.map((id) => [
@@ -71,6 +72,22 @@ export const TEXT = {
   now: { wide: 516, tall: 790 },
 } as const
 
+/** The column of a city's text as the page sets it: 40 characters wide, this far in from the edge of the window. */
+export const COLUMN = { edge: 24, wide: 360 } as const
+
+/**
+ * The tablet of a city: an inscribed plate over the list, where the second line of a row is written when the
+ * row is asked. It is as wide as the column, three lines high, and stands this far above the heading. The
+ * page sets the words (style.css, .plaque: the same numbers); the scene draws the frame.
+ */
+export const PLAQUE = { tall: 114, gap: 30 } as const
+
+/** Where the tablet of `id` stands in a box `w` wide and `h` high (wide windows). */
+export function plaqueRect(id: CityId, w: number, h: number): Rect {
+  const x = id === 'darmstadt' ? COLUMN.edge : w - COLUMN.edge - COLUMN.wide
+  return { x, y: Math.round(h * TEXT.at) - PLAQUE.gap - PLAQUE.tall, w: COLUMN.wide, h: PLAQUE.tall }
+}
+
 export type Sheet = {
   readonly id: SceneId
   /** The x of the axis: trunk and crown, and the centre of the great circle wherever the window allows it. */
@@ -89,6 +106,8 @@ export type Sheet = {
   readonly zone: Rect | null
   /** The text of `now` in this scene's coordinates: only the rim may cross it. */
   readonly nowZone: Rect | null
+  /** The tablet over a city's list (wide windows only). */
+  readonly plaque: Rect | null
 }
 
 /** Narrow compositions stop growing at this width, should they ever be shown in a wider window. */
@@ -181,6 +200,7 @@ export function sheet(id: SceneId, env: Env): Sheet {
     contour: wide ? 4.6 : clamp(scale * 0.009, 3.2, 4.6),
     zone: id === 'now' ? nowZone : zone,
     nowZone,
+    plaque: wide && isCity(id) ? plaqueRect(id, env.w, env.h) : null,
   }
 }
 
@@ -347,6 +367,8 @@ export type Arm = {
   /** Degrees above the horizontal, and length as a share of the window's width. */
   readonly rise: number
   readonly reach: number
+  /** Instead of both: the point the arm ends at. */
+  readonly to?: { readonly x: number; readonly y: number }
 }
 
 /** The two arms at each seal. The pairs are not quite symmetrical, and no two seals alike. */
@@ -398,12 +420,14 @@ export function drawArms(g: G, env: Env, s: Sheet, arms: readonly Arm[], y: numb
   g.lineJoin = 'round'
   g.lineCap = 'round'
   for (const arm of arms) {
-    const a = (arm.rise * Math.PI) / 180
+    const a = arm.to ? Math.atan2(y - arm.to.y, Math.abs(arm.to.x - s.axis)) : (arm.rise * Math.PI) / 180
     const dx = arm.side * Math.cos(a)
     const dy = -Math.sin(a)
     // As long as it is meant to be, but inside the box.
     const room = (arm.side < 0 ? s.axis : env.w - s.axis) - 10
-    const length = Math.max(60, Math.min(arm.reach * Math.max(env.w, 900), room / Math.cos(a), (y - 10) / Math.sin(a)))
+    const length = arm.to
+      ? Math.hypot(arm.to.x - s.axis, arm.to.y - y)
+      : Math.max(60, Math.min(arm.reach * Math.max(env.w, 900), room / Math.cos(a), (y - 10) / Math.sin(a)))
     // The hand does not draw a ruled line: the stroke bows a little, upwards.
     const bow = length * 0.03
     const xs: number[] = []
@@ -442,8 +466,9 @@ export function drawSeal(g: G, x: number, y: number, r: number): void {
   g.arc(x, y, r + 1, 0, TAU)
   g.fillStyle = PAPER
   g.fill()
-  ring(g, x, y, r, Math.max(3.4, r * 0.13))
-  ring(g, x, y, r * 0.74, Math.max(2.6, r * 0.065))
+  // The inner ring keeps close to the outer one: the middle is room for two letters, or for a mark.
+  ring(g, x, y, r, Math.max(3.4, r * 0.1))
+  ring(g, x, y, r - Math.max(7, r * 0.16), Math.max(2.4, r * 0.05))
 }
 
 /** Lengths of the crown's spikes, as shares of the longest: no two neighbours alike. */
