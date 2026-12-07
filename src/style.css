@@ -487,8 +487,8 @@ button:focus-visible {
 
   /* A city: its rows are written on the tablet the figure draws under the seal. The seal carries the name.
      (Without scripts every second line stands under its row and the rows do not fit a tablet: then the text
-     stays in the order of the page, over the figure.) */
-  .js .scene:has(> .text > .rows) > .text {
+     stays in the order of the page, over the figure. The same where the reader's type does not fit: see below.) */
+  .js:not(.plain) .scene:has(> .text > .rows) > .text {
     position: absolute;
     top: 204px;
     left: var(--edge);
@@ -496,7 +496,7 @@ button:focus-visible {
     padding: 0;
   }
 
-  .js .text > h2:has(+ .rows) {
+  .js:not(.plain) .text > h2:has(+ .rows) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -505,7 +505,7 @@ button:focus-visible {
     white-space: nowrap;
   }
 
-  .js .text > .rows {
+  .js:not(.plain) .text > .rows {
     margin-top: 0;
   }
 
@@ -528,16 +528,30 @@ button:focus-visible {
     height: calc(var(--row) * 2);
   }
 
-  /* While a row is asked its second line is never out of sight: if its place is below the window, it waits at
-     the window's foot, on paper, until its place comes up. */
-  .text:has(.open) > [data-gloss] {
-    position: sticky;
-    z-index: 1;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
-    background: var(--paper);
-    /* A little paper above it, with a soft edge, and paper down to the window's foot. No more than that: at its
-       own place the tablet's lower rule stands ten pixels above it and the picture ten below. */
-    box-shadow: 0 -1px 4px 5px var(--paper), 0 8px 0 0 var(--paper);
+  /* The tablets are drawn for type of the size set above. Where the reader's type is not that (a minimum font
+     size, a missing font; src/fit.ts measures it), the composition is given up for the plain order of the page:
+     the text over the figure, a year over its row, every second line under it, and no word cut off. */
+  .js.plain .text {
+    overflow-wrap: anywhere;
+  }
+
+  .js.plain .text .more {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+  }
+
+  .js.plain .rows > li,
+  .js.plain .rows .when,
+  .js.plain .rows .more {
+    display: block;
+  }
+
+  .js.plain .text > [data-gloss] {
+    display: none;
   }
 
   /* The bottom of the sheet: the great circle first, the name under it. */

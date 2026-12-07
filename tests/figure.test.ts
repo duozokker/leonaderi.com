@@ -30,6 +30,7 @@ import {
 import { resetMark, resetRing, useCircuit } from '../src/figure/now.ts'
 import { COLUMN, PLAQUE, STRIP, STRIP_ROWS, STRIP_SLOT, pictureTop, plaqueRect, sheet, stripType, tabletRect } from '../src/figure/sheet.ts'
 import { moonPhase, resetSky } from '../src/figure/sky.ts'
+import { fitsTablet } from '../src/fit.ts'
 import { SKY_WORDS } from '../src/figure/words.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -1119,17 +1120,41 @@ describe('the strip: the sheet on a phone', () => {
     expect(block).toContain(`--edge: ${edge}px;`)
     expect(block).toContain('text-rendering: geometricPrecision;')
     // the rows begin under the tablet's upper rule, and the second line stands under its lower one
-    expect(block).toMatch(new RegExp(`\\.js \\.scene:has\\(> \\.text > \\.rows\\) > \\.text \\{[^}]*top: ${STRIP.tablet + STRIP.pad}px;`))
+    expect(block).toMatch(new RegExp(`\\.js:not\\(\\.plain\\) \\.scene:has\\(> \\.text > \\.rows\\) > \\.text \\{[^}]*top: ${STRIP.tablet + STRIP.pad}px;`))
     const plaque = /\n {2}\.plaque \{([^}]*)\}/.exec(block)?.[1] ?? ''
     expect(plaque).toContain(`margin-top: ${STRIP.pad + STRIP.after}px;`)
     expect(plaque).toContain(`height: calc(var(--row) * ${STRIP_SLOT.mainz});`)
     expect(STRIP_SLOT.darmstadt).toBe(STRIP_SLOT.mainz)
+    // the second line has that one place: nothing waits at the window's edge or is laid over the sheet
+    expect(style).not.toMatch(/position: (sticky|fixed);(?![^}]*top: -4rem)/)
     expect(block).toMatch(new RegExp(`#berlin \\.plaque \\{\\s*height: calc\\(var\\(--row\\) \\* ${STRIP_SLOT.berlin}\\);`))
     // 14.4 pixels on the phone most have; legible down to 360, and only the smallest falls under 13
     expect(stripType(390).size).toBeCloseTo((390 - 2 * edge) / 23.1, 6)
     expect(stripType(360).size).toBeGreaterThan(13)
     expect(stripType(320).size).toBeGreaterThan(11)
     expect(stripType(700).size).toBe(stripType(STRIP.max).size)
+  })
+
+  it('knows when the rows are not the rows a tablet was drawn for, and then the page gives the composition up', () => {
+    for (const w of PHONES) {
+      const { size, line } = stripType(w)
+      for (const id of CITIES) {
+        const list = (STRIP_ROWS[id].lines + (STRIP_ROWS[id].rows - 1) / 3) * line
+        const years = 6 * size
+        expect(fitsTablet(id, w, { list, years }), `${id} ${w}`).toBe(true)
+        // a hair of rounding is not a misfit
+        expect(fitsTablet(id, w, { list: list + 0.6, years: years - 0.4 })).toBe(true)
+        // one line more, or wider characters: larger type than the page set, or another font
+        expect(fitsTablet(id, w, { list: list + line, years })).toBe(false)
+        expect(fitsTablet(id, w, { list, years: years * 1.1 })).toBe(false)
+        expect(fitsTablet(id, w, { list: list * 2, years: years * 2 })).toBe(false)
+      }
+    }
+    // the plain order: no tablet layout, every second line in sight, the slot gone, no word cut off
+    expect(block).toMatch(/\.js\.plain \.text \.more \{[^}]*position: static;[^}]*clip-path: none;/)
+    expect(block).toMatch(/\.js\.plain \.text > \[data-gloss\] \{\s*display: none;/)
+    expect(block).toMatch(/\.js\.plain \.text \{\s*overflow-wrap: anywhere;/)
+    expect(block.match(/\.js:not\(\.plain\) /g)?.length).toBe(3)
   })
 
   it('is one composition at every width: seal, tablet, the lines for a second line, the picture, all inside the strip', () => {

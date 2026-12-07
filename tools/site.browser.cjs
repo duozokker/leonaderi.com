@@ -359,11 +359,14 @@ const strip = {
 }
 const near = (a, b, by = 0.75) => Math.abs(a - b) <= by
 
+// The page opens settled: the fonts are there and the fit of the rows has been measured (src/fit.ts).
+const settled = () => window.__stage && document.fonts.status === 'loaded'
+
 for (const name of engines) {
   const on = (viewport) => ({ engine: name === 'webkit' ? safari : browser, viewport, isMobile: true, hasTouch: true })
   const open = async (page, path = '') => {
     await page.goto(base + path)
-    await page.waitForFunction(() => window.__stage)
+    await page.waitForFunction(settled)
   }
 
   for (const width of [320, 360, 375, 390, 412, 430]) {
@@ -402,9 +405,11 @@ for (const name of engines) {
             foot,
             sky: box(document.querySelector('[data-scene=sky]')).height,
             type: parseFloat(getComputedStyle(document.body).fontSize),
+            plain: document.documentElement.classList.contains('plain'),
           }
         })
         assert.equal(seen.inner, width)
+        assert.equal(seen.plain, false, 'the rows fit their tablets')
         assert.ok(seen.scroll <= width, `the page is ${seen.scroll}px wide`)
         assert.deepEqual(seen.out, [])
         for (const [id, city] of Object.entries(seen.cities)) {
@@ -421,7 +426,7 @@ for (const name of engines) {
     })
   }
 
-  for (const viewport of [phone, { width: 375, height: 667 }]) {
+  for (const viewport of [phone, { width: 375, height: 667 }, { width: 320, height: 844 }, { width: 320, height: 568 }, { width: 430, height: 932 }]) {
     test(`${name}: a ${viewport.width}x${viewport.height} phone lands on the great circle, whole, with the name under it`, async () => {
       await withPage(async (page) => {
         await open(page)
@@ -438,7 +443,7 @@ for (const name of engines) {
     })
   }
 
-  test(`${name}: a tapped row shows its second line where it can be seen, and nothing on the sheet moves`, async () => {
+  test(`${name}: a tapped row has its second line in its one place under the tablet, and nothing on the sheet moves`, async () => {
     await withPage(async (page) => {
       await open(page)
       const state = () => page.evaluate(() => {
@@ -455,47 +460,72 @@ for (const name of engines) {
           bottom: plaque.getBoundingClientRect().bottom,
           under: plaque.getBoundingClientRect().top - rows.getBoundingClientRect().bottom,
           page: [scrollY, document.documentElement.scrollHeight],
+          // nothing but the skip link is taken out of the flow of the page to stand at the window's edge
+          over: [...document.querySelectorAll('body *')].filter((el) => ['sticky', 'fixed'].includes(getComputedStyle(el).position)).map((el) => el.className),
         }
       })
-      // the first row low in the window: the place of its second line is below the fold
-      await align(page, '#darmstadt .rows', -(phone.height - 150))
+      const tap = async (selector) => {
+        const box = await page.locator(selector).boundingBox()
+        await page.touchscreen.tap(box.x + 8, box.y + 8)
+      }
+      await align(page, '#darmstadt')
       const rest = await state()
-      assert.ok(rest.top > phone.height && rest.text === '')
-      const when = await page.locator('#darmstadt .rows > li:first-child .when').boundingBox()
-      await page.touchscreen.tap(when.x + 8, when.y + 8)
+      assert.equal(rest.text, '')
+      await tap('#darmstadt .rows > li:first-child .when')
       await page.waitForFunction(() => document.querySelector('#darmstadt .rows > li.open'))
       const asked = await state()
       assert.equal(asked.open, 'tuda')
       assert.equal(asked.text, asked.more)
-      assert.equal(asked.position, 'sticky')
-      assert.ok(asked.top >= 0 && asked.bottom <= phone.height, JSON.stringify(asked))
-      assert.deepEqual(asked.page, rest.page)
-      // with the city in view it stands at its own place, under the tablet
-      await align(page, '#darmstadt')
-      const placed = await state()
-      assert.ok(near(placed.under, strip.under), JSON.stringify(placed))
-      // a tap on the paper lets the row go; its line stays written, at its place
+      assert.ok(near(asked.under, strip.under) && asked.top >= 0 && asked.bottom <= phone.height, JSON.stringify(asked))
+      assert.deepEqual([asked.position, asked.over, asked.page], ['static', ['skip'], rest.page])
+      // a tap on the paper lets the row go; its line stays written
       await page.touchscreen.tap(20, 40)
       await page.waitForFunction(() => !document.querySelector('#darmstadt .rows > li.open'))
-      const after = await state()
-      assert.equal(after.text, asked.text)
-      assert.equal(after.position, 'static')
-      assert.deepEqual(after.page.slice(1), rest.page.slice(1))
+      const let_go = await state()
+      assert.deepEqual([let_go.text, let_go.page], [asked.text, rest.page])
+
+      // A row low in the window, the place of its second line below the fold: the line is written there and
+      // waits there. Nothing comes over the rows, so the link under the finger is the link that is followed.
+      await align(page, '#mainz .rows > li[data-symbol=wallet] a', -(phone.height - 27 - 20))
+      const before = await state()
+      const link = await page.locator('#mainz .rows > li[data-symbol=wallet] a').boundingBox()
+      await page.evaluate(() => {
+        window.followed = null
+        document.addEventListener('click', (e) => {
+          followed = e.target.closest('a')?.getAttribute('href') ?? 'no link'
+          e.preventDefault()
+        }, true)
+      })
+      await page.touchscreen.tap(link.x + link.width / 2, link.y + link.height / 2)
+      await page.waitForFunction(() => window.followed)
+      const low = await page.evaluate(() => {
+        const plaque = document.querySelector('#mainz .plaque')
+        const a = document.querySelector('#mainz .rows > li[data-symbol=wallet] a').getBoundingClientRect()
+        return {
+          followed,
+          top: plaque.getBoundingClientRect().top,
+          position: getComputedStyle(plaque).position,
+          hit: document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2)?.tagName,
+          y: scrollY,
+          height: innerHeight,
+        }
+      })
+      assert.equal(low.followed, 'https://github.com/duozokker/DiscordWallet')
+      assert.ok(low.top > low.height && low.position === 'static' && low.hit === 'A' && low.y === before.page[0], JSON.stringify(low))
 
       // a product: the slot under the list
+      await page.reload()
+      await page.waitForFunction(() => window.__stage)
       await align(page, '.works', -260)
       const what = await page.locator('.works > li[data-symbol=Tr] .what').boundingBox()
       await page.touchscreen.tap(what.x + what.width / 2, what.y + what.height / 2)
       await page.waitForFunction(() => document.querySelector('.works > li[data-symbol=Tr].open'))
-      const product = await page.evaluate(() => {
-        const gloss = document.querySelector('.gloss').getBoundingClientRect()
-        return {
-          same: document.querySelector('.gloss').textContent === document.querySelector('.works > li.open .more').textContent,
-          seen: gloss.top >= 0 && gloss.bottom <= innerHeight,
-          url: location.pathname,
-        }
-      })
-      assert.deepEqual(product, { same: true, seen: true, url: '/' })
+      const product = await page.evaluate(() => ({
+        same: document.querySelector('.gloss').textContent === document.querySelector('.works > li.open .more').textContent,
+        position: getComputedStyle(document.querySelector('.gloss')).position,
+        url: location.pathname,
+      }))
+      assert.deepEqual(product, { same: true, position: 'static', url: '/' })
     }, on(phone))
   })
 
@@ -505,9 +535,11 @@ for (const name of engines) {
       const seen = await page.evaluate(() => ({
         scroll: document.documentElement.scrollWidth,
         fig: document.querySelector('[data-scene=now]').getBoundingClientRect().toJSON(),
-        name: document.getElementById('now-title').getBoundingClientRect().height,
+        name: document.getElementById('now-title').getBoundingClientRect().toJSON(),
       }))
-      assert.ok(seen.scroll <= 667 && seen.fig.left >= 0 && seen.fig.right <= 667 && seen.name > 0, JSON.stringify(seen))
+      assert.ok(seen.scroll <= 667 && seen.fig.left >= 0 && seen.fig.right <= 667, JSON.stringify(seen))
+      // the window is lower than the circle: the visit begins far enough down to show the name under it
+      assert.ok(seen.name.top >= 0 && seen.name.bottom <= 375 && seen.fig.bottom > 0, JSON.stringify(seen))
     }, on({ width: 667, height: 375 }))
   })
 }
@@ -542,5 +574,51 @@ test('a finger rings the cathedral bell and draws a wire in the great circle', a
     await page.waitForFunction(() => location.hash === '#12', null, { timeout: 6500 })
     assert.equal(await page.evaluate(() => scrollY), y)
   }, { viewport: phone, isMobile: true, hasTouch: true })
+})
+
+test('type larger than the tablets were drawn for gives the composition up: nothing clipped, nothing overlapping', async () => {
+  // Chromium's minimum font size, at about twice the 14.4px the page sets at this width
+  const large = await chromium.launch({
+    channel: 'chromium',
+    executablePath: process.env.BROWSER_EXECUTABLE,
+    args: ['--blink-settings=minimumFontSize=29,minimumLogicalFontSize=29'],
+  })
+  try {
+    await withPage(async (page) => {
+      await page.goto(base)
+      await page.waitForFunction(() => document.documentElement.classList.contains('plain'), null, { timeout: 5000 })
+      const seen = await page.evaluate(() => {
+        const box = (el) => el.getBoundingClientRect()
+        const cities = {}
+        for (const id of ['mainz', 'darmstadt', 'berlin']) {
+          const section = document.getElementById(id)
+          const text = section.querySelector('.text')
+          const fig = section.querySelector('.fig')
+          cities[id] = {
+            // the text stands over the figure, in the order of the page, and ends before it begins
+            order: getComputedStyle(text).position === 'static' && box(text).bottom <= box(fig).top + 0.5,
+            title: box(section.querySelector('h2')).height > 20,
+            // every second line is in sight under its row, whole; the slot for one is gone
+            lines: [...section.querySelectorAll('.more')].every((more) => getComputedStyle(more).clipPath === 'none' && box(more).height > 20 && more.scrollHeight <= more.clientHeight + 1),
+            slot: getComputedStyle(section.querySelector('.plaque')).display,
+            // one thing under the other: no element of the list reaches into the next
+            stacked: [...section.querySelectorAll('.rows > li')].every((li, i, all) => i === 0 || box(li).top >= box(all[i - 1]).bottom - 0.5),
+          }
+        }
+        const out = [...document.querySelectorAll('.text, .text *, .under *')]
+          .filter((el) => box(el).width > 0 && (box(el).left < -0.5 || box(el).right > innerWidth + 0.5))
+          .map((el) => `${el.tagName} ${el.textContent.slice(0, 20)}`)
+        return { cities, out, scroll: document.documentElement.scrollWidth, type: parseFloat(getComputedStyle(document.querySelector('.rows > li')).fontSize) }
+      })
+      assert.ok(seen.type >= 29, `the type is ${seen.type}px`)
+      for (const [id, city] of Object.entries(seen.cities)) {
+        assert.deepEqual(city, { order: true, title: true, lines: true, slot: 'none', stacked: true }, id)
+      }
+      assert.deepEqual(seen.out, [])
+      assert.ok(seen.scroll <= phone.width, `the page is ${seen.scroll}px wide`)
+    }, { engine: large, viewport: phone, isMobile: true, hasTouch: true })
+  } finally {
+    await large.close()
+  }
 })
 

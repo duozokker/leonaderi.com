@@ -2,6 +2,7 @@ import { NARROW_BELOW } from './ascii/render.ts'
 import { createStage } from './ascii/stage.ts'
 import { berlinClock, createClock } from './clock.ts'
 import { scenes } from './figure/index.ts'
+import { initFit } from './fit.ts'
 import { initGloss } from './gloss.ts'
 import { initMotion, motionAllowed, onMotionChange } from './motion.ts'
 import * as sound from './sound/index.ts'
@@ -31,6 +32,7 @@ const stage = createStage({
 
 initMotion()
 initGloss(stage.setHighlight)
+initFit()
 document.documentElement.classList.add('js')
 document.dispatchEvent(new Event('rowsready'))
 sound.initSound()

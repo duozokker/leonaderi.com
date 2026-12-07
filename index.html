@@ -347,11 +347,17 @@
       var hash = location.hash
       var now = document.getElementById('now')
       var title = document.getElementById('now-title')
+      var circle = now.querySelector('.fig')
       var land = function () {
         var end = root.scrollHeight - root.clientHeight
-        // On a phone the text and figure are stacked, so the end can be below the whole CV.
-        if (window.scrollY + title.getBoundingClientRect().top < end) now.scrollIntoView()
+        // On a phone the great circle stands over the name: there the visit begins at the circle, whole, however
+        // little is left under it. (Else the end of the page, unless that is below the whole CV.)
+        var stacked = title.getBoundingClientRect().top >= circle.getBoundingClientRect().bottom - 1
+        if (stacked || window.scrollY + title.getBoundingClientRect().top < end) now.scrollIntoView()
         else window.scrollTo(0, end)
+        // a window lower than the circle (a phone on its side) still shows the name
+        var under = title.getBoundingClientRect().bottom + 24 - root.clientHeight
+        if (stacked && under > 0) window.scrollBy(0, under)
       }
       land()
       var initialY = window.scrollY

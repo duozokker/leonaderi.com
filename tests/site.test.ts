@@ -132,8 +132,10 @@ describe('the page', () => {
     const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)]
     const landing = scripts.at(-1)![1]
     async function visit({
-      type = 'navigate', hash = '', restored = 0, titleY = 9700, moveTo,
-    }: { type?: string; hash?: string; restored?: number; titleY?: number; moveTo?: number } = {}) {
+      type = 'navigate', hash = '', restored = 0, titleY = 9700, moveTo, height = 900, circle,
+    }: { type?: string; hash?: string; restored?: number; titleY?: number; moveTo?: number; height?: number; circle?: { top: number; bottom: number } } = {}) {
+      // the section of the present begins with the great circle; on wide windows the name lies inside it
+      const box = circle ?? { top: titleY - 72, bottom: titleY - 72 + 900 }
       const positions: number[] = []
       const window = {
         scrollY: restored,
@@ -142,14 +144,20 @@ describe('the page', () => {
           window.scrollY = y
           positions.push(y)
         },
+        scrollBy(_: number, dy: number) {
+          window.scrollTo(0, window.scrollY + dy)
+        },
       }
       let fontsLoaded!: () => void
       const document = {
         querySelector: () => null,
-        documentElement: { scrollHeight: 10_400, clientHeight: 900 },
+        documentElement: { scrollHeight: 10_400, clientHeight: height },
         getElementById: (id: string) => id === 'now'
-          ? { scrollIntoView: () => window.scrollTo(0, titleY - 72) }
-          : { getBoundingClientRect: () => ({ top: titleY - window.scrollY }) },
+          ? {
+              scrollIntoView: () => window.scrollTo(0, box.top),
+              querySelector: () => ({ getBoundingClientRect: () => ({ bottom: box.bottom - window.scrollY }) }),
+            }
+          : { getBoundingClientRect: () => ({ top: titleY - window.scrollY, bottom: titleY + 18 - window.scrollY }) },
         fonts: { ready: new Promise<void>((resolve) => { fontsLoaded = resolve }) },
       }
       runInNewContext(landing, { document, window, location: { hash }, performance: { getEntriesByType: () => [{ type }] } })
@@ -166,6 +174,13 @@ describe('the page', () => {
     expect(await visit({ type: 'reload' })).toEqual([])
     expect(await visit({ type: 'back_forward' })).toEqual([])
     expect(await visit({ hash: '#berlin' })).toEqual([])
+    // A phone: the circle stands over the name. The visit begins at the circle, whole, also where the page ends
+    // so soon under the name that its end would cut the circle (a narrow, tall window).
+    const phone = { titleY: 9700, circle: { top: 9273, bottom: 9682 } }
+    expect(await visit({ ...phone, height: 844 })).toEqual([9273, 9273])
+    expect(await visit({ ...phone, height: 568 })).toEqual([9273, 9273])
+    // on its side the window is lower than the circle: far enough down to show the name
+    expect(await visit({ ...phone, height: 375 })).toEqual([9273, 9367, 9273, 9367])
   })
 
   it('lists the nine products in the order of the nodes', () => {
