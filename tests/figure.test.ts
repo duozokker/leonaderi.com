@@ -1,14 +1,14 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { injectScenes, pieces } from '../build/scenes-plugin.ts'
 import type { SceneStill, Still } from '../build/stills.ts'
 import { cssLength, type Viewport } from '../src/ascii/length.ts'
 import { cellOf, drawTone, gridOf, toRows, type Surface } from '../src/ascii/render.ts'
 import type { Env, Label, Scene } from '../src/ascii/types.ts'
 import { createCircuit, type CircuitLayer } from '../src/circuit/layer.ts'
-import { ROWS, resetAsked, resetBell } from '../src/figure/cities.ts'
+import { ROWS, resetAsked, resetBell, setBellPlayer } from '../src/figure/cities.ts'
 import {
   CITY_HEIGHT,
   CITY_PLATE,
@@ -321,6 +321,20 @@ describe('the sheet', () => {
     }
   })
 
+  it('fits the rim and every vessel at widths from 320 to 2560', () => {
+    for (let w = 320; w <= 2560; w++) {
+      const env = envOf('now', { w, h: 900 }, w < 700)
+      const { x, r } = sheet('now', env).circle
+      const outer = r + Math.max(5, r * 0.021) / 2
+      expect(x - outer, `left rim at ${w}`).toBeGreaterThanOrEqual(0)
+      expect(x + outer, `right rim at ${w}`).toBeLessThanOrEqual(w)
+      for (const n of nowNodes(env).slice(1)) {
+        expect(n.x - n.r, `${n.symbol} at ${w}`).toBeGreaterThan(0)
+        expect(n.x + n.r, `${n.symbol} at ${w}`).toBeLessThan(w)
+      }
+    }
+  })
+
   it('draws a way as trunk and a few arms, and its still as the bare trunk', () => {
     const all = envs(WIDE, false)
     for (const id of ['way-darmstadt', 'way-berlin']) {
@@ -436,7 +450,7 @@ describe('the great circle', () => {
     expect(toothedRing.position(env.second + 1)).toBe((toothedRing.position(env.second) + 1) % 60)
   })
 
-  it('can be dragged by its rim: a call for every tooth and no sound, then it runs the other way', () => {
+  it('can be dragged by its rim: a call for every tooth and a stone sound, then it runs the other way', () => {
     const scene = sceneOf('now')
     const env = envOf('now')
     const c = sheet('now', env).circle
@@ -457,7 +471,7 @@ describe('the great circle', () => {
     for (const degrees of [23, 29, 35, 38.2]) expect(scene.input?.({ type: 'move', ...at(degrees) }, env)).toBe(true)
     expect(cranks).toEqual([1, 1, 1])
     expect(toothedRing.position(env.second)).toBe((before + 3) % 60)
-    expect(scene.step?.(env) ?? []).toEqual([])
+    expect(scene.step?.(env)).toEqual(['stone'])
     expect(scene.input?.({ type: 'up', ...at(38.2) }, env)).toBe(true)
     expect(scene.step?.(env) ?? []).toEqual([])
     expect(toothedRing.direction).toBe(-1)
@@ -831,15 +845,34 @@ describe('the tablet of a city', () => {
 
 describe('the cathedral bell', () => {
   const inside = { x: 400, y: 450 }
+  const play = vi.fn()
 
-  it('rings on a click on the cathedral, through the stage, and never takes the gesture', () => {
+  beforeEach(() => {
+    play.mockClear()
+    setBellPlayer(play)
+  })
+  afterEach(() => setBellPlayer())
+
+  it('requests a strike on a click on the cathedral and never takes the gesture', () => {
     const scene = sceneOf('mainz')
     const env = envOf('mainz')
     expect(scene.input?.({ type: 'down', ...inside }, env)).toBe(false)
     expect(scene.input?.({ type: 'move', ...inside }, env)).toBe(false)
     expect(scene.input?.({ type: 'up', ...inside }, env)).toBe(true)
-    expect(scene.step?.(env)).toEqual(['bell'])
-    expect(scene.step?.(env) ?? []).toEqual([])
+    expect(play).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
+  })
+
+  it('ignores a release while text is selected', () => {
+    const scene = sceneOf('mainz')
+    const env = envOf('mainz')
+    vi.stubGlobal('document', { getSelection: () => ({ isCollapsed: false }) })
+    try {
+      scene.input?.({ type: 'down', ...inside }, env)
+      expect(scene.input?.({ type: 'up', ...inside }, env)).toBe(false)
+      expect(play).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('rests four seconds between two strokes', () => {
@@ -853,7 +886,7 @@ describe('the cathedral bell', () => {
     expect(click(env.second)).toBe(true)
     expect(click(env.second + 2)).toBe(false)
     expect(click(env.second + 4)).toBe(true)
-    expect(scene.step?.(env)).toEqual(['bell', 'bell'])
+    expect(play).toHaveBeenCalledTimes(2)
   })
 
   it('is silent for a drag (that is a selection), for a click beside the cathedral and for a gesture taken away', () => {
@@ -861,12 +894,16 @@ describe('the cathedral bell', () => {
     const env = envOf('mainz')
     scene.input?.({ type: 'down', ...inside }, env)
     expect(scene.input?.({ type: 'up', x: inside.x + 40, y: inside.y }, env)).toBe(false)
+    scene.input?.({ type: 'down', ...inside }, env)
+    scene.input?.({ type: 'move', x: inside.x + 40, y: inside.y }, env)
+    scene.input?.({ type: 'move', ...inside }, env)
+    expect(scene.input?.({ type: 'up', ...inside }, env)).toBe(false)
     scene.input?.({ type: 'down', x: 1200, y: 1000 }, env)
     expect(scene.input?.({ type: 'up', x: 1200, y: 1000 }, env)).toBe(false)
     scene.input?.({ type: 'down', ...inside }, env)
     expect(scene.input?.({ type: 'cancel', ...inside }, env)).toBe(false)
     expect(scene.input?.({ type: 'up', ...inside }, env)).toBe(false)
-    expect(scene.step?.(env) ?? []).toEqual([])
+    expect(play).not.toHaveBeenCalled()
   })
 
   it('is the only sound a scene makes', () => {
@@ -919,7 +956,7 @@ describe('the night', () => {
   it('is made of plain words, none of them the ones that were taken out', () => {
     expect(SKY_WORDS.length).toBeGreaterThan(60)
     for (const word of SKY_WORDS) expect(/^[\x20-\x7E]+$/.test(word), word).toBe(true)
-    expect(SKY_WORDS.join('|')).not.toMatch(/followers|short videos|paper on Bitcoin|MandantLink|beats/i)
+    expect(SKY_WORDS.join('|')).not.toMatch(/followers|short videos|paper on Bitcoin|MandantLink|beats|two thousand people at once|Kirschgarten/i)
     for (const word of ['Skill Viewer', 'Sv', 'TikTok', 'a Discord server', 'a thousand members', 'second place', 'DiscordWallet', 'Jugend forscht', '15 million views a month']) {
       expect(SKY_WORDS).toContain(word)
     }

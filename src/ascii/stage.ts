@@ -74,9 +74,11 @@ function surface(): Surface {
 export function createStage(o: StageOptions): Stage {
   const narrowQuery = matchMedia(`(max-width: ${o.narrowBelow - 0.02}px)`)
   const plates: Record<string, CanvasImageSource | undefined> = {}
+  const requestedPlates = new Set<string>()
   const timing = { convert: 0, draw: 0, frames: 0, boil: 0, boilUpdates: 0 }
   let still = false
   let frozenT = 0
+  let frozenDate: Date | null = null
   let night = false
   let pageHeight = 0
   let raf = 0
@@ -128,6 +130,8 @@ export function createStage(o: StageOptions): Stage {
   }
 
   const t = (): number => (still ? frozenT : tLive())
+  const dateAt = (): Date => frozenDate ?? o.clock()
+  const platesReady = (m: Mount): boolean => m.scene.plates?.every((name) => Boolean(plates[name])) ?? true
 
   function env(m: Mount, date: Date, sun: Sun): Env {
     const pointer = client ? toLocal(m, client) : null
@@ -168,10 +172,13 @@ export function createStage(o: StageOptions): Stage {
   }
 
   function measure(): void {
+    const box = mounts[0]?.box
+    if (!box) return
     const probe = document.createElement('pre')
     probe.className = 'ascii probe'
     probe.textContent = 'x'.repeat(200)
-    document.body.append(probe)
+    // Keep the 200-character line inside a clipped figure so it cannot widen the mobile viewport.
+    box.append(probe)
     const width = probe.getBoundingClientRect().width / 200
     probe.remove()
     if (width > 0 && Math.abs(width - advance) > 0.001) {
@@ -213,7 +220,7 @@ export function createStage(o: StageOptions): Stage {
   // ---------- drawing
 
   function drawScene(m: Mount, date: Date, sun: Sun, boilTime: number | null): void {
-    if (!m.pre && holdsText(m)) {
+    if (holdsText(m)) {
       held.add(m)
       m.dirty = false
       return
@@ -245,10 +252,6 @@ export function createStage(o: StageOptions): Stage {
 
   function write(m: Mount, e: Env, tone: Uint8Array, boilTime: number | null): void {
     if (!m.labels) return
-    if (holdsText(m)) {
-      held.add(m)
-      return
-    }
     const start = performance.now()
     toRows(m.scene, e, tone, m.rows)
     if (still) writeText(m)
@@ -258,10 +261,11 @@ export function createStage(o: StageOptions): Stage {
       if (boilTime === null) writeText(m)
       else advanceBoil(m, boilTime, true)
     }
-    const markup = labelsMarkup(m.scene.labels?.(e) ?? [], m.w, m.h, `${m.scene.id}-live`, m.highlight)
+    const markup = labelsMarkup(m.scene.labels?.(e) ?? [], m.w, m.h, `${m.scene.id}-live`)
     if (markup !== m.lastLabels) {
       m.labels.innerHTML = markup
       m.lastLabels = markup
+      markSymbols(m.labels, m.highlight)
     }
     timing.convert = performance.now() - start
     timing.frames++
@@ -357,7 +361,7 @@ export function createStage(o: StageOptions): Stage {
 
   function frame(now: number): void {
     raf = 0
-    const date = o.clock()
+    const date = dateAt()
     const sun = o.sun(date)
     const isNight = o.isNight(sun)
     if (isNight !== night) {
@@ -366,7 +370,7 @@ export function createStage(o: StageOptions): Stage {
     }
     const boil = boilTime()
     for (const m of mounts) {
-      if (!m.visible) continue
+      if (!m.visible || !platesReady(m)) continue
       // a few ms early is on time: frames come every 16.7 ms
       const tick = !still && now >= m.nextTone - 4
       if (m.dirty || tick) {
@@ -404,7 +408,7 @@ export function createStage(o: StageOptions): Stage {
     let soonest = Infinity
     const now = performance.now()
     for (const m of mounts) {
-      if (!m.visible) continue
+      if (!m.visible || !platesReady(m)) continue
       if (m.dirty) soonest = 0
       else if (!still) soonest = Math.min(soonest, m.nextTone - now, nextBoil * 1000 - now)
     }
@@ -431,10 +435,12 @@ export function createStage(o: StageOptions): Stage {
 
   const inside = (m: Mount, p: Point): boolean => p.x >= 0 && p.y >= 0 && p.x < m.w && p.y < m.h
 
-  function input(m: Mount, type: PointerInput['type'], p: Point, pointerType?: PointerInput['pointerType']): boolean {
+  function input(m: Mount, type: PointerInput['type'], p: Point, e: PointerEvent): boolean {
     if (!m.scene.input) return false
-    const date = o.clock()
-    const result = m.scene.input({ type, x: p.x, y: p.y, pointerType }, env(m, date, o.sun(date)))
+    const pointerType = e.pointerType === 'touch' || e.pointerType === 'pen' ? e.pointerType : 'mouse'
+    const date = dateAt()
+    const sun = o.sun(date)
+    const result = m.scene.input({ type, x: p.x, y: p.y, pointerType, time: e.timeStamp }, env(m, date, sun))
     if (result) redraw(m)
     return result === true && m.scene.id === 'now'
   }
@@ -456,9 +462,6 @@ export function createStage(o: StageOptions): Stage {
   for (const m of mounts) {
     if (!m.scene.input) continue
     const box = m.box
-    const kind = (e: PointerEvent): PointerInput['pointerType'] =>
-      e.pointerType === 'touch' || e.pointerType === 'pen' ? e.pointerType : 'mouse'
-
     /** The scene takes the gesture: capture the pointer, no selection, no scrolling until it ends. */
     const claim = (e: PointerEvent): void => {
       if (!m.down || m.down.taken) return
@@ -484,7 +487,7 @@ export function createStage(o: StageOptions): Stage {
       if (e.button !== 0 || (e.target as Element).closest('a, button')) return
       const p = toLocal(m, { x: e.clientX, y: e.clientY })
       m.down = { id: e.pointerId, taken: false, last: p }
-      if (input(m, 'down', p, kind(e))) {
+      if (input(m, 'down', p, e)) {
         e.preventDefault()
         claim(e)
       }
@@ -494,8 +497,14 @@ export function createStage(o: StageOptions): Stage {
       if (m.down && m.down.id !== e.pointerId) return
       if (!m.down && !inside(m, p)) return
       if (m.down) m.down.last = p
-      if (input(m, 'move', p, kind(e)) && m.down && !m.down.taken) claim(e)
+      if (input(m, 'move', p, e) && m.down && !m.down.taken) claim(e)
     })
+    addEventListener('pointermove', (e) => {
+      if (m.down?.id !== e.pointerId || box.contains(e.target as Node | null)) return
+      const p = toLocal(m, { x: e.clientX, y: e.clientY })
+      m.down.last = p
+      input(m, 'move', p, e)
+    }, { passive: true })
     // Pointer events come before the touch events of the same movement, so a claim made in pointermove
     // already stops this touchmove from scrolling the page. Non-passive, but only cancels during a held gesture.
     const hold = (e: TouchEvent): void => {
@@ -503,19 +512,18 @@ export function createStage(o: StageOptions): Stage {
     }
     box.addEventListener('touchstart', hold, { passive: false })
     box.addEventListener('touchmove', hold, { passive: false })
-    const end = (e: PointerEvent): void => {
+    const end = (e: PointerEvent, cancel = e.type === 'pointercancel'): void => {
       if (!m.down || m.down.id !== e.pointerId) return
-      const cancel = e.type === 'pointercancel'
       // a cancel has no position of its own: the last one stands
       const p = cancel ? m.down.last : toLocal(m, { x: e.clientX, y: e.clientY })
       release()
-      input(m, cancel ? 'cancel' : 'up', p, kind(e))
+      input(m, cancel ? 'cancel' : 'up', p, e)
     }
     addEventListener('pointerup', end)
     addEventListener('pointercancel', end)
     // the box lost its capture without an up (not the implicit capture of a child, handed over in claim)
     box.addEventListener('lostpointercapture', (e) => {
-      if (e.target === box && m.down?.taken && m.down.id === e.pointerId) end(new PointerEvent('pointercancel', e))
+      if (e.target === box && m.down?.taken && m.down.id === e.pointerId) end(e, true)
     })
     box.addEventListener('selectstart', (e) => {
       if (m.down?.taken) e.preventDefault()
@@ -524,50 +532,18 @@ export function createStage(o: StageOptions): Stage {
 
   // ---------- rows and labels that point at each other
 
-  /**
-   * Every row of a section carries a key in data-symbol (the products their visible symbol). Pointing at or
-   * focusing a row, or a label with that key in the figure, highlights it for the scene of that section only.
-   */
+  function markSymbols(root: ParentNode, key: string | null): void {
+    root.querySelectorAll<HTMLElement>('[data-symbol]').forEach((el) => {
+      el.classList.toggle('on', key !== null && el.dataset.symbol === key)
+    })
+  }
+
   function setHighlight(m: Mount, key: string | null): void {
     if (key === m.highlight) return
     m.highlight = key
-    m.section.querySelectorAll<HTMLElement>('[data-symbol]').forEach((el) => {
-      el.classList.toggle('on', key !== null && el.dataset.symbol === key)
-    })
+    markSymbols(m.section, key)
     redraw(m)
   }
-
-  // a mouse or a pen points; a finger taps, and the tap holds until the next tap elsewhere
-  const pointing = (e: PointerEvent): boolean => e.pointerType !== 'touch'
-  for (const m of mounts) {
-    m.box.addEventListener('pointerover', (e) => {
-      const label = (e.target as Element).closest<HTMLElement>('.labels [data-symbol]')
-      if (label && pointing(e)) setHighlight(m, label.dataset.symbol ?? null)
-    })
-    m.box.addEventListener('pointerout', (e) => {
-      const label = (e.target as Element).closest('.labels [data-symbol]')
-      if (label && pointing(e) && !label.contains(e.relatedTarget as Node | null)) setHighlight(m, null)
-    })
-    m.section.querySelectorAll<HTMLElement>('.text [data-symbol]').forEach((row) => {
-      const key = row.dataset.symbol ?? null
-      row.addEventListener('pointerenter', (e) => {
-        if (pointing(e)) setHighlight(m, key)
-      })
-      row.addEventListener('pointerleave', (e) => {
-        if (pointing(e)) setHighlight(m, null)
-      })
-      row.addEventListener('focusin', () => setHighlight(m, key))
-      row.addEventListener('focusout', () => setHighlight(m, null))
-    })
-  }
-  document.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch') return
-    const target = (e.target as Element).closest<HTMLElement>('.text [data-symbol], .labels [data-symbol]')
-    for (const m of mounts) {
-      const here = target && m.section.contains(target) ? (target.dataset.symbol ?? null) : null
-      setHighlight(m, here)
-    }
-  })
 
   // A selection freezes the characters it touches; once it is gone they catch up.
   const held = new Set<Mount>()
@@ -605,6 +581,7 @@ export function createStage(o: StageOptions): Stage {
       }
       schedule()
     },
+    { rootMargin: '160px 0px' },
   )
   for (const m of mounts) seen.observe(m.box)
 
@@ -625,7 +602,9 @@ export function createStage(o: StageOptions): Stage {
 
   // ---------- plates and the font
 
-  for (const name of new Set(o.scenes.flatMap((scene) => scene.plates ?? []))) {
+  function loadPlate(name: string): void {
+    if (requestedPlates.has(name)) return
+    requestedPlates.add(name)
     const image = new Image()
     image.decoding = 'async'
     image.onload = () => {
@@ -639,6 +618,27 @@ export function createStage(o: StageOptions): Stage {
     image.src = `/plates/${name}.png`
   }
 
+  const plated = mounts.filter((m) => m.scene.plates?.length)
+  let near: IntersectionObserver | undefined
+  function watchPlates(): void {
+    near?.disconnect()
+    near = new IntersectionObserver((entries, observer) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue
+        observer.unobserve(entry.target)
+        const m = plated.find((mount) => mount.box === entry.target)
+        m?.scene.plates?.forEach(loadPlate)
+      }
+    }, { rootMargin: `${Math.ceil(innerHeight * 1.5)}px 0px` })
+    for (const m of plated) {
+      if (m.scene.plates?.some((name) => !requestedPlates.has(name))) near.observe(m.box)
+    }
+  }
+  if (plated.length) {
+    watchPlates()
+    addEventListener('resize', watchPlates, { passive: true })
+  }
+
   measure()
   document.fonts?.ready.then(() => {
     measure()
@@ -647,13 +647,15 @@ export function createStage(o: StageOptions): Stage {
   document.fonts?.addEventListener?.('loadingdone', () => measure())
 
   layout()
+  for (const m of mounts) m.scene.mount?.(m.box, () => redraw(m))
   schedule()
 
   return {
     setStill(value) {
       if (value === still) return
       still = value
-      frozenT = performance.now() / 1000
+      frozenT = tLive()
+      frozenDate = value ? o.clock() : null
       nextBoil = 0
       breathAt = nextBreath(frozenT)
       breath = null

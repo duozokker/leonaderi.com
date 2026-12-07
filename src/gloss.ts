@@ -9,8 +9,8 @@
  * src/figure/cities.ts); on phones, where the text does not lie over the figure, the frame is set here, in the
  * same characters.
  */
-export function initGloss(root: ParentNode = document): void {
-  root.querySelectorAll<HTMLElement>('[data-gloss]').forEach(slot)
+export function initGloss(setHighlight: (scene: string, key: string | null) => void, root: ParentNode = document): void {
+  root.querySelectorAll<HTMLElement>('[data-gloss]').forEach((gloss) => slot(gloss, setHighlight))
 }
 
 type Row = { el: HTMLElement; more: HTMLElement }
@@ -28,9 +28,11 @@ function reachable(r: Row): void {
   if (!r.el.querySelector('a[href], button')) r.el.tabIndex = 0
 }
 
-function slot(gloss: HTMLElement): void {
+function slot(gloss: HTMLElement, setHighlight: (scene: string, key: string | null) => void): void {
   const block = gloss.closest<HTMLElement>('.text')
-  if (!block) return
+  const section = block?.closest('section')
+  const scene = section?.querySelector<HTMLElement>('[data-scene]')?.dataset.scene
+  if (!block || !section || !scene) return
   const candidates = [...block.children, ...block.querySelectorAll('.works > li, .rows > li')]
   const rows = candidates.flatMap((el) => (el instanceof HTMLElement && !el.classList.contains('more') ? (row(el) ?? []) : []))
   if (!rows.length) return
@@ -39,33 +41,58 @@ function slot(gloss: HTMLElement): void {
   const tablet = gloss.classList.contains('plaque')
   const line = tablet ? gloss.appendChild(document.createElement('span')) : gloss
 
+  let hovered: Row | null = null
+  let focused: Row | null = null
+  let tapped: Row | null = null
   let open: Row | null = null
-  const ask = (r: Row): void => {
+  let written: Row | null = null
+  const show = (): void => {
+    const r = hovered ?? focused ?? tapped
     if (r === open) return
     open?.el.classList.remove('open')
     open = r
-    r.el.classList.add('open')
+    r?.el.classList.add('open')
+    setHighlight(scene, r?.el.dataset.symbol ?? null)
+    if (!r || r === written) return
+    written = r
     line.textContent = r.more.textContent ?? ''
     if (tablet && !gloss.classList.contains('asked')) {
       gloss.classList.add('asked')
       frame(gloss)
     }
   }
-  for (const r of rows) {
-    reachable(r)
-    r.el.addEventListener('pointerenter', (e) => {
-      if (e.pointerType !== 'touch') ask(r)
-    })
-    // a finger: as soon as it comes down, like the mark in the figure
-    r.el.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch') ask(r)
-    })
-    r.el.addEventListener('focusin', () => ask(r))
-    r.el.addEventListener('click', () => ask(r))
+  const rowAt = (target: EventTarget | null): Row | null => {
+    if (!(target instanceof Element) || !section.contains(target)) return null
+    const label = target.closest<HTMLElement>('.labels [data-symbol]')
+    return rows.find((r) => label ? r.el.dataset.symbol === label.dataset.symbol : r.el.contains(target)) ?? null
   }
+  rows.forEach(reachable)
+  section.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch') return
+    hovered = rowAt(e.target)
+    show()
+  })
+  section.addEventListener('pointerout', (e) => {
+    if (e.pointerType === 'touch') return
+    hovered = rowAt(e.relatedTarget)
+    show()
+  })
+  section.addEventListener('focusin', (e) => {
+    focused = rowAt(e.target)
+    show()
+  })
+  section.addEventListener('focusout', (e) => {
+    focused = rowAt(e.relatedTarget)
+    show()
+  })
+  // The browser emits a click for a completed tap. A scrolling gesture is cancelled before then.
+  document.addEventListener('click', (e) => {
+    if (!(e instanceof PointerEvent) || e.pointerType !== 'touch') return
+    tapped = rowAt(e.target)
+    show()
+  })
 
   gloss.hidden = false
-  block.classList.add('glossed')
 }
 
 /** Width and height of a character of the figure, in pixels. */

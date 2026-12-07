@@ -23,7 +23,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src"],
-  /* the old sky runtime, kept for its galaxy of words until the sky scene has taken it over */
-  "exclude": ["src/sky.ts"]
+  "include": ["src"]
 }

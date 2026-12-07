@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { injectScenes, MARKER } from '../build/scenes-plugin.ts'
 import type { SceneStill } from '../build/stills.ts'
@@ -35,7 +36,7 @@ const LINKS = [
   'mailto:leoschayan@gmail.com',
   '/cv.txt',
   '/impressum/',
-  '#now',
+  '#now-title',
 ]
 
 function attributes(html: string, tag: string, name: string): string[] {
@@ -81,7 +82,7 @@ describe('the page', () => {
       expect(more.length, li).toBeLessThanOrEqual(most)
     }
     const now = /<section[^>]*id="now"[\s\S]*?<\/section>/.exec(index)![0]
-    const head = /<h1 id="now-title">Leo Naderi<\/h1>\s*<p class="more">([^<]*)<\/p>\s*<p>Co-founder[^<]*<\/p>\s*<p class="more">([^<]*)<\/p>\s*<p class="grey">Berlin<span data-clock><\/span><\/p>\s*<p class="more">([^<]*)<\/p>\s*<ul class="links">/.exec(now)
+    const head = /<h1 id="now-title" tabindex="-1">Leo Naderi<\/h1>\s*<p class="more">([^<]*)<\/p>\s*<p>Co-founder[^<]*<\/p>\s*<p class="more">([^<]*)<\/p>\s*<p class="grey">Berlin<span data-clock><\/span><\/p>\s*<p class="more">([^<]*)<\/p>\s*<ul class="links">/.exec(now)
     expect(head).not.toBeNull()
     for (const more of head!.slice(1)) {
       expect(more.length).toBeGreaterThanOrEqual(20)
@@ -97,7 +98,7 @@ describe('the page', () => {
     const now = /<section[^>]*id="now"[\s\S]*?<\/section>/.exec(index)![0]
     expect(now).toMatch(/<\/ul>\s*<p class="gloss" data-gloss aria-hidden="true" hidden><\/p>\s*<\/header>/)
     const style = read('src/style.css')
-    expect(style).toMatch(/\.glossed \.more \{[^}]*clip-path: inset\(50%\)/)
+    expect(style).toMatch(/\.js \.text \.more \{[^}]*clip-path: inset\(50%\)/)
     // a fixed place: nothing follows the pointer, nothing is laid over the sheet
     expect(style).not.toMatch(/\.slip\b/)
     expect(read('src/gloss.ts')).not.toMatch(/clientX|clientY|pointermove/)
@@ -128,22 +129,67 @@ describe('the page', () => {
     expect(sigil.test('#1.2')).toBe(false)
   })
 
+  it('lands the CV after layout and respects a restored or manually changed scroll position', async () => {
+    const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    const landing = scripts.at(-1)![1]
+    async function visit({
+      type = 'navigate', hash = '', restored = 0, titleY = 9700, moveTo,
+    }: { type?: string; hash?: string; restored?: number; titleY?: number; moveTo?: number } = {}) {
+      const positions: number[] = []
+      const window = {
+        scrollY: restored,
+        AudioContext: undefined,
+        scrollTo(_: number, y: number) {
+          window.scrollY = y
+          positions.push(y)
+        },
+      }
+      let fontsLoaded!: () => void
+      const document = {
+        querySelector: () => null,
+        documentElement: { scrollHeight: 10_400, clientHeight: 900 },
+        getElementById: (id: string) => id === 'now'
+          ? { scrollIntoView: () => window.scrollTo(0, titleY - 72) }
+          : { getBoundingClientRect: () => ({ top: titleY - window.scrollY }) },
+        fonts: { ready: new Promise<void>((resolve) => { fontsLoaded = resolve }) },
+      }
+      runInNewContext(landing, { document, window, location: { hash }, performance: { getEntriesByType: () => [{ type }] } })
+      if (moveTo !== undefined) window.scrollY = moveTo
+      fontsLoaded()
+      await document.fonts.ready
+      return positions
+    }
+
+    expect(await visit()).toEqual([9500, 9500])
+    expect(await visit({ titleY: 9200 })).toEqual([9128, 9128])
+    expect(await visit({ moveTo: 6000 })).toEqual([9500])
+    expect(await visit({ restored: 6000 })).toEqual([])
+    expect(await visit({ type: 'reload' })).toEqual([])
+    expect(await visit({ type: 'back_forward' })).toEqual([])
+    expect(await visit({ hash: '#berlin' })).toEqual([])
+  })
+
   it('lists the nine products in the order of the nodes', () => {
     const symbols = [...index.matchAll(/<li data-symbol="([A-Za-z0-9]{2})"/g)].map((m) => m[1])
     expect(symbols).toEqual(['Sb', 'Ar', 'A2', 'Md', 'Tr', 'Pb', 'Ba', 'Ks', 'Sv'])
   })
 
-  it('has one h1, an h2 for every city, and reads from the sky at the top to now at the bottom', () => {
+  it('puts the focusable title first in reading order and draws the sheet in reverse', () => {
     expect(index.match(/<h1\b/g)).toHaveLength(1)
+    expect(index.indexOf('<h1')).toBeLessThan(index.indexOf('<h2'))
+    expect(index).toContain('<a class="skip" href="#now-title">')
+    expect(index).toContain('<h1 id="now-title" tabindex="-1">')
+    expect(read('src/style.css')).toMatch(/\.shell \{[^}]*flex-direction: column-reverse/)
+    expect(read('src/style.css')).toMatch(/html:not\(\.js\) \.now > \.text \{[^}]*position: static/)
     for (const city of ['Berlin', 'Darmstadt', 'Mainz']) expect(index).toMatch(new RegExp(`<h2[^>]*>${city}</h2>`))
     const sections = SCENES.map((id) => index.search(new RegExp(`<section[^>]*id="${id}"`)))
     expect(sections.every((at) => at > 0)).toBe(true)
-    expect([...sections].sort((a, b) => a - b)).toEqual(sections)
-    expect(index.indexOf('<footer')).toBeGreaterThan(sections[4])
+    expect([...sections].sort((a, b) => b - a)).toEqual(sections)
+    expect(index.indexOf('<footer')).toBeGreaterThan(sections[0])
   })
 
   it('has a box for every scene of the figure, in its order, the ways as bare sections between the places', () => {
-    expect([...index.matchAll(/data-scene="([a-z-]+)"/g)].map((m) => m[1])).toEqual(ALL)
+    expect([...index.matchAll(/data-scene="([a-z-]+)"/g)].map((m) => m[1])).toEqual([...ALL].reverse())
     for (const id of WAYS) {
       expect(index).toContain(`<section class="scene way" aria-hidden="true">\n      <div class="fig" data-scene="${id}"><!-- scene:${id} --></div>\n    </section>`)
     }
@@ -156,6 +202,10 @@ describe('the page', () => {
       expect(section).toMatch(box)
       expect(section.indexOf('class="text"')).toBeLessThan(section.indexOf('class="fig"'))
     }
+  })
+
+  it('describes the Berlin plate as the Körnerpark arcade', () => {
+    expect(index).toMatch(/data-scene="berlin" role="img" aria-label="[^"]*arcade wall with nine openings[^"]*"/)
   })
 
   it('loads nothing from other servers', () => {

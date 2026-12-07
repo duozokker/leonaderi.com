@@ -20,7 +20,7 @@ import {
   mulberry32,
   pitchSet,
 } from '../src/sound/ambient.ts'
-import { PENDING_MS, PRESS_MS, createEngine, createGate, familyOf, readPref, writePref, type EngineOptions } from '../src/sound/engine.ts'
+import { BELL_PENDING_MS, PENDING_MS, PRESS_MS, createEngine, createGate, familyOf, readPref, writePref, type EngineOptions } from '../src/sound/engine.ts'
 import {
   AMBIENT_FADE_IN,
   AMBIENT_FADE_OUT,
@@ -39,12 +39,12 @@ const sprites = palette.sprites as unknown as Record<string, Sprite>
 type Measured = { duration_ms: number; peak_dbfs: number; lufs: number; centroid_hz: number; made: string; design: string }
 const sounds = palette.sounds as unknown as Record<string, Measured>
 const gains = palette.gains as Record<string, number>
-const SLICES = ['bell', 'piano', 'piano_high', 'piano_low', 'rocket']
+const SLICES = ['bell', 'piano', 'piano_high', 'piano_low']
 const db = (x: number): number => 20 * Math.log10(x)
 
 describe('what may sound', () => {
-  it('is five sounds: the ring, the circuit waking, the bell, the rocket, and the piano of the sky music', () => {
-    expect([...SOUND_NAMES].sort()).toEqual(['bell', 'piano', 'rocket', 'stone', 'wake'])
+  it('is four sounds: the ring, the circuit waking, the bell, and the piano of the sky music', () => {
+    expect([...SOUND_NAMES].sort()).toEqual(['bell', 'piano', 'stone', 'wake'])
     // nothing of the old interface layer is left
     for (const name of ['tick', 'select', 'toggle', 'train', 'chime']) expect(resolveName(name), name).toBeUndefined()
     expect(resolveName('select')).toBeUndefined()
@@ -135,15 +135,10 @@ describe('palette', () => {
     }
     expect(d('bell')).toBeGreaterThanOrEqual(4000)
     expect(d('bell')).toBeLessThanOrEqual(7000)
-    expect(d('rocket')).toBeGreaterThanOrEqual(2500)
-    expect(d('rocket')).toBeLessThanOrEqual(4000)
   })
 
-  it('is quiet: nothing peaks above -12 dBFS, the rocket plays under the bell, the pianos match', () => {
+  it('is quiet: nothing peaks above -12 dBFS, and the pianos match', () => {
     for (const name of SLICES) expect(sounds[name]!.peak_dbfs, name).toBeLessThanOrEqual(-12)
-    const played = (n: string) => sounds[n]!.peak_dbfs + db(gains[n]!)
-    expect(played('rocket')).toBeLessThanOrEqual(played('bell') - 6)
-    expect(sounds.rocket!.lufs + db(gains.rocket!)).toBeLessThanOrEqual(sounds.bell!.lufs - 6)
     for (const n of ['piano_low', 'piano_high']) expect(Math.abs(sounds[n]!.lufs - sounds.piano!.lufs), n).toBeLessThanOrEqual(1)
     // the sky music's loudest note stays under the bell
     expect(sounds.piano_high!.peak_dbfs + db(GAIN_CEILING)).toBeLessThan(sounds.bell!.peak_dbfs - 6)
@@ -342,7 +337,7 @@ describe('pure parts', () => {
     expect(o.sounds.stone?.cooldownMs).toBe(STONE_MS)
     expect(o.sounds.wake?.tone).toBe(TONES.wake)
     expect(o.sounds.bell?.sprite).toBe('scene')
-    expect(o.sounds.rocket?.gain).toBe(0.5)
+    expect(o.sounds.rocket).toBeUndefined()
     expect(o.sounds.piano?.voices).toBe(6)
   })
 })
@@ -805,10 +800,12 @@ describe('with a fake AudioContext', () => {
     expect(c.sources[0]!.started).toEqual([5, offset! / 1000, duration! / 1000])
   })
 
-  it('also rings it when the click came first and the file is still on its way', async () => {
-    const { e, doc, created } = setup()
+  it('rings the first bell when the sprite takes longer than the ordinary pending window', async () => {
+    let t = 0
+    const { e, doc, created } = setup({ clock: () => t })
     doc.fire('click', { target: plain })
     expect(e.play('bell')).toBe(false) // decoding
+    t = PENDING_MS + 1
     await flush()
     expect(created[0]!.sources.length).toBe(1)
     expect(e.play('bell')).toBe(false) // one bell at a time, and its cooldown
@@ -817,7 +814,7 @@ describe('with a fake AudioContext', () => {
   it('does not save up a sound for the first click that no press asked for (a scroll, the clock)', async () => {
     let t = 0
     const { e, doc, created } = setup({ clock: () => t })
-    expect(e.play('rocket')).toBe(false) // the sky scene, on scrolling: no press
+    expect(e.play('stone')).toBe(false) // no press
     t = 200
     doc.fire('click', { target: plain })
     await flush()
@@ -828,13 +825,33 @@ describe('with a fake AudioContext', () => {
     expect(e.play('stone')).toBe(true) // the context is there: plays at once
   })
 
-  it('forgets a remembered sound that could not play within PENDING_MS', async () => {
+  it('forgets a remembered strike that could not play within BELL_PENDING_MS', async () => {
     let t = 0
     const { e, doc, created } = setup({ clock: () => t })
     doc.fire('pointerdown', { target: plain })
     e.play('bell')
-    t = PENDING_MS + 1
+    t = BELL_PENDING_MS + 1
     doc.fire('click', { target: plain })
+    await flush()
+    expect(created[0]!.sources.length).toBe(0)
+  })
+
+  it.each(['mute', 'hidden tab', 'cathedral out of view'])('drops a pending bell after %s', async (reason) => {
+    const { e, doc, created } = setup()
+    let visible = true
+    doc.fire('click', { target: plain })
+    expect(e.play('bell', { valid: () => visible })).toBe(false)
+    if (reason === 'mute') {
+      e.setEnabled(false)
+      e.setEnabled(true)
+    } else if (reason === 'hidden tab') {
+      doc.hidden = true
+      doc.fire('visibilitychange')
+      doc.hidden = false
+      doc.fire('visibilitychange')
+    } else {
+      visible = false
+    }
     await flush()
     expect(created[0]!.sources.length).toBe(0)
   })
@@ -889,7 +906,7 @@ describe('with a fake AudioContext', () => {
     expect(e.play('piano', { when: 8 })).toBe(false) // six voices for the family
     c.sources[0]!.onended?.()
     expect(e.play('piano', { when: 8.1 })).toBe(true)
-    expect(e.play('rocket', { when: 8 })).toBe(true) // another family has voices of its own
+    expect(e.play('bell', { when: 8 })).toBe(true) // another family has voices of its own
   })
 
   it('fades a channel from silence, and remembers a fade asked for before the first click', async () => {

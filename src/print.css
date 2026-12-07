@@ -35,8 +35,7 @@ html body [data-clock] {
 
 /* now first, then back through the cities */
 html body .shell {
-  display: flex;
-  flex-direction: column-reverse;
+  display: block;
   max-width: none;
 }
 
@@ -45,7 +44,7 @@ html body .scene {
 }
 
 html body .scene + .scene {
-  margin-bottom: 1.4em;
+  margin-top: 1.4em;
 }
 
 html body .text,

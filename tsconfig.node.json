@@ -22,5 +22,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["vite.config.ts", "build", "tests"]
+  "include": ["vite.config.ts", "build", "tests", "tools/csp.ts"]
 }

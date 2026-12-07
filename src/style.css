@@ -118,7 +118,7 @@ button:focus-visible {
 }
 
 .skip {
-  position: absolute;
+  position: fixed;
   left: var(--edge);
   top: -4rem;
   z-index: 5;
@@ -129,6 +129,11 @@ button:focus-visible {
 
 .skip:focus {
   top: var(--edge);
+}
+
+.shell {
+  display: flex;
+  flex-direction: column-reverse;
 }
 
 .scene {
@@ -171,6 +176,16 @@ button:focus-visible {
   top: auto;
   bottom: max(var(--row), calc(70% - 640px));
   width: 52ch;
+}
+
+@media screen and (min-width: 700px) {
+  /* With all the second lines visible, the text can be taller than the figure. */
+  html:not(.js) .now > .text {
+    position: static;
+    width: auto;
+    max-width: 56ch;
+    padding: var(--row) var(--edge);
+  }
 }
 
 .now > .text > * + * {
@@ -218,13 +233,20 @@ button:focus-visible {
   color: var(--grey);
 }
 
-.glossed .more {
+.js .text .more {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+@media screen {
+  /* Reserve the inscription's room before the entry module arrives. */
+  .js .text > [data-gloss][hidden] {
+    display: block;
+  }
 }
 
 .rows > li.open .when {

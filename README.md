@@ -1,74 +1,109 @@
 # leonaderi.com
 
-Leo Naderi's personal site: one tall sheet, read from the bottom up. Now at the bottom, then Berlin, Darmstadt,
-Mainz, and the night sky at the top. The sheet is one engraving in high-resolution tonal ASCII; every character is
-real text you can select and copy.
+Leo Naderi's personal site: one long sheet of white paper, read from the bottom up. A figure drawn in ASCII
+characters (a great circle at the bottom, three city drawings, the night sky at the top) stands next to the CV,
+which is ordinary HTML text.
 
-Static site: Vite and plain TypeScript, no framework, no runtime dependencies. Hosted on Vercel.
+Static site: Vite 7 and plain TypeScript, no framework, no runtime dependencies. Hosted on Vercel (framework
+Vite, output `dist`).
+
+## Run, test, build
 
 ```sh
 npm ci
 npm run dev       # local server
-npm run verify    # lint, tests, production build (what CI runs)
+npm test          # vitest
+npm run lint      # eslint
+npm run build     # tsc -b, vite build into dist/, then the CSP hash check (see below)
+npm run verify    # lint, test, build: what CI runs
 ```
 
-## Other hours
+Node 24 or later: the build draws the stills by running TypeScript files directly (`node build/stills.ts`).
 
-The sheet follows the real sun over Berlin: by night it turns dark and the pointer becomes a lamp. Two query
-parameters show other hours:
+## The test clock
+
+The page shows the real moment in Berlin (the clock beside "Berlin", the shadow of the gnomon in the great
+circle). Two query parameters show another moment:
 
 | Query | What |
 |---|---|
-| `?at=2026-06-21T12:00` | That moment, in Berlin time (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS]`). The clock runs on from there. |
-| `?fast=2` | Hours per second: `2` runs a whole day in twelve seconds. Combine with `?at` to start at a given hour. |
+| `?at=2026-06-21T12:00` | That moment in Berlin time (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS]`). The clock runs on from there. |
+| `?fast=2` | Hours per second (`2` runs a day in twelve seconds). Combine with `?at` to start at a given hour. |
 
-For example `/?at=2026-12-07T15:30&fast=1` shows a December sunset in about a minute.
+`src/clock.ts` reads them. Use `?at=` whenever a picture has to be reproducible.
 
-## How it is put together
+## Layout of the code
 
 | Path | What |
 |---|---|
-| `index.html` | The whole page. Source order is visual order: sky first, now last. Each section holds its text and a figure box (`data-scene`). A small inline script starts a fresh visit at the bottom. |
-| `src/ascii/types.ts` | The contract between the renderer and the drawings: `Scene`, `Env`, `Label`. |
-| `src/ascii/convert.ts` | Tone to characters: two samples per cell, the ramp ` .:-=+*#%@`, top-heavy and bottom-heavy marks. |
-| `src/ascii/render.ts` | Draws a scene (and its shadow from the sun) into its tone canvas and turns it into rows. Runs in the page and at build time. |
-| `src/ascii/stage.ts` | The renderer in the page: one `<pre>` per scene, labels over it, a veil canvas over both (greys, and the lamp at night). Draws a scene only while it is on screen: once a second, at the scene's `fps`, at 30 fps while water moves, after input. |
-| `src/ascii/waves.ts` | The water over the whole figure: the pointer sends slow waves that bend the drawing and settle again. |
-| `src/ascii/labels.ts` | Labels as real text: spans, and SVG text on circles. |
-| `src/ascii/length.ts` | Evaluates a scene's CSS height (`max(100svh, 760px)`) for the build-time still. |
-| `src/sun.ts`, `src/clock.ts` | The sun over Berlin, and the moment shown (`?at`, `?fast`). |
-| `src/motion.ts` | Whether things may move: `prefers-reduced-motion` and the "motion" switch. |
-| `src/figure/` | The drawings: one `Scene` per section. |
-| `src/sound/` | A few quiet sounds, nothing before the first click. Made with [earshot](https://github.com/Leonxlnx/earshot). |
-| `build/stills.ts` | Draws a still of every scene with `@napi-rs/canvas` (Node runs the same TypeScript). |
-| `build/scenes-plugin.ts` | Writes the stills (wide and narrow) and the box heights into the HTML, so the page shows the figure without JavaScript and nothing shifts when the script takes over. |
-| `tools/ascii/`, `tools/meta/` | Conversion and review tools, the icon set and the link preview image. |
-| `public/` | Font, plates, sounds, icons, `cv.txt`, `llms.txt`, `robots.txt`, `sitemap.xml`. |
+| `index.html` | The whole page; `404.html` and `impressum/index.html` are the other two. Source order is reading order: the CV first, the sky last. CSS lays the sheet out from the bottom up. Each section holds its text and a figure box (`data-scene`). |
+| `src/main.ts` | Starts the clock, the stage, the row texts (`gloss`), motion and sound. |
+| `src/ascii/` | The engine. `types.ts` is the contract between renderer and drawings (`Scene`, `Env`, `Label`). `render.ts` draws a scene into a tone canvas and turns it into rows; `convert.ts` maps tone to the ramp ` .:-=+*#%@`; `stage.ts` is the renderer in the page (one `<pre>` per scene, labels over it, a veil canvas over both; a scene is drawn only while on screen); `boil.ts` varies the characters between draws; `labels.ts`, `length.ts` are helpers shared with the build. |
+| `src/figure/` | The scenes: one per section (`sky`, `cities` for Mainz, Darmstadt and Berlin, `now` for the great circle, `ways` for the trunk between them), plus `sheet.ts` (geometry of the sheet), `stamps.ts`, `ink.ts`, `galaxy.ts`, `words.ts`. |
+| `src/circuit/` | The hidden circuit of the great circle: its logic, drawing, pointer handling and sounds. Its state travels in the URL hash. |
+| `src/sound/` | A few quiet sounds; nothing plays before the first click. See `src/sound/README.md`. |
+| `src/gloss.ts` | The second line of each CV row (`.more`): in the HTML for readers without scripts, shown in a fixed place when a row is asked. |
+| `src/clock.ts`, `src/sun.ts`, `src/motion.ts` | The test clock, the sun over Berlin, and whether things may move (`prefers-reduced-motion` and the "motion" switch). |
+| `src/style.css`, `src/pages.css`, `src/print.css` | The sheet, the two plain pages, the print version (the page prints as a one-page CV). |
+| `build/` | The stills plugin. `stills.ts` draws a still of every scene with `@napi-rs/canvas`, using the same drawing code the page runs. `scenes-plugin.ts` writes them into the HTML at the `<!-- scene:NAME -->` markers (a wide and a narrow one) with the box heights in the head, so the figure shows without JavaScript and nothing shifts when the script takes over. The stills are drawn for 14:00 Berlin time on the day of the build. |
+| `public/` | Copied to `dist/` as is: font (`fonts/`), plates (`plates/`), sound sprite (`sound/`), icons, `og.png`, `cv.txt`, `llms.txt`, `robots.txt`, `sitemap.xml`, `site.webmanifest`. |
+| `tests/` | Vitest. `site.test.ts` checks the page, its links and the files beside it. |
+| `tools/` | Offline tools, not part of the build: `ascii/` (plate to text converter and review sheets; its own `package.json`), `meta/` (icons, share image), `sound/` (renders `public/sound/scene.mp3`), `csp.ts` (see Headers). |
 
-`src/sky.ts`, `src/sky-field.ts`, `src/sky.css` and `build/{sky-words,sky-markup,dusk}.ts` are the earlier sky
-(the galaxy of words). Nothing imports them; `src/sky.ts` is left out of the type check and the linter until the
-`sky` scene has taken the galaxy over.
+## Plates and stills
 
-## How the characters are set
+A plate is a picture in `public/plates/` (Mainz Cathedral, the Lion Gate in Darmstadt, the Körnerpark in
+Berlin, the rocket). The plates are drawings made outside this repository; the figure code draws them into the
+tone canvas of a scene, and the renderer turns tone into characters. `src/figure/cities.ts` holds each plate's
+size and the point it is hung by; to swap a picture, change its entry there. `tools/ascii/` converts a picture
+to characters for review (`tools/ascii/README.md`).
 
-A cell is 3 by 6 CSS pixels (480 columns at 1440px). Browsers enforce minimum font sizes and round small glyph
-advances, so the `<pre>` is set at 10px on a 12px line and scaled down with a CSS transform; the script measures the
-real advance of the font and scales by `cell / advance`, so columns land exactly on the canvas grid at any device
-pixel ratio. While the visitor's selection reaches into a scene, its characters stand still.
+The characters are set 3 by 6 CSS pixels per cell. Browsers enforce minimum font sizes, so the `<pre>` is set
+at 10px and scaled down with a CSS transform, by the factor `cell / measured advance` of the font.
 
-## Rules the site keeps
+## Headers
 
-- The figure uses only the 95 printable ASCII characters (enforced after every `rewrite`).
-- Text never animates. Under `prefers-reduced-motion` or with motion off, everything is a still that changes only
-  when the visitor acts.
-- Nothing is loaded from other servers. No cookies, no analytics.
-- Every height is in the HTML before any script or font: the page starts at the bottom, so nothing may shift.
-- It works without JavaScript and prints as a one-page CV.
+`vercel.json` sets the response headers: a Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy`,
+`Permissions-Policy`, and the cache rules. Inline scripts are allowed by hash only, so the hashes in
+`vercel.json` must match the inline scripts of the pages. `node tools/csp.ts` checks this against `dist/`
+(it runs at the end of `npm run build`, and `tests/csp.test.ts` checks the source pages). After editing an
+inline script in an HTML file run `node tools/csp.ts --write` and commit `vercel.json`.
+
+## The share image
+
+`public/og.png` is 1200 x 630, under 300 kB: the name and the co-founder line at the left, the great circle at
+the right, white paper. It is composed, not scaled down from the page. To regenerate it, from a build:
+
+```sh
+npm run build && npx vite preview --port 4173 &
+npm i --no-save playwright-core && npx playwright-core install chromium   # once; not a dependency of the site
+npm ci --prefix tools/ascii                                               # once: sharp and canvas for the tools
+node tools/meta/og-shot.mjs http://127.0.0.1:4173/ /tmp/circle.png        # the circle at a fixed moment (?at)
+node tools/meta/og-compose.mjs /tmp/circle.png /tmp/still.png             # type and circle on paper
+node tools/meta/og.mjs /tmp/still.png                                     # palette PNG into public/og.png
+```
+
+The tags in the `<head>` of `index.html` (`og:image`, `og:image:width` and `height`, `twitter:image`) name the
+file and its size; keep them in step. The icons are made by `node tools/meta/icons.mjs`.
 
 ## Changing things
 
-- Facts and links: edit `index.html`, then `public/cv.txt` and `public/llms.txt`. New outbound links must be added
-  to the list in `tests/site.test.ts`.
+- Facts and links: edit `index.html`, then `public/cv.txt` and `public/llms.txt` (`cv.txt` is the fuller record).
+  New outbound links must be added to the list in `tests/site.test.ts`.
 - A drawing: edit its scene in `src/figure/`. Its height lives in the scene; the build writes it into the page.
 
-The font is JetBrains Mono (SIL Open Font License, `public/fonts/OFL.txt`).
+## Rules the site keeps
+
+- The figure uses only the 95 printable ASCII characters.
+- Text never animates. Under `prefers-reduced-motion` or with motion off, everything is a still.
+- Nothing is loaded from other servers. No cookies, no analytics.
+- Every height is in the HTML before any script or font runs; the page starts at the bottom, so nothing may shift.
+- It works without JavaScript.
+
+## Credits
+
+The Körnerpark drawing is redrawn after a photograph by Frank Schubert (Wikimedia Commons, CC BY-SA 4.0); the
+credit is on the imprint page (`impressum/index.html`, "Bildnachweis"). The font is JetBrains Mono (SIL Open
+Font License, `public/fonts/OFL.txt`); the fonts used by `tools/ascii` carry their licences next to them in
+`tools/ascii/fonts/`. The sounds are made with [earshot](https://github.com/Leonxlnx/earshot); their sources are
+named in `src/sound/README.md`. Code: MIT, see `LICENSE`.

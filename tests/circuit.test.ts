@@ -422,6 +422,17 @@ describe('the layer', () => {
     expect(r.send('move', a.x + 3, a.y, 'touch')).toBe(true)
   })
 
+  it('measures a touch hold with the pointer timestamps while scene time is frozen', () => {
+    const layer = createLayer({ persist: null, vibrate: () => {}, clearSelection: () => {} })
+    const env = envAt(3, { still: true })
+    const a = NODES[1]
+    const b = NODES[2]
+    expect(layer.input({ type: 'down', x: a.x, y: a.y, pointerType: 'touch', time: 100 }, env, NODES)).toBe(false)
+    expect(layer.input({ type: 'move', x: b.x, y: b.y, pointerType: 'touch', time: 500 }, env, NODES)).toBe(true)
+    expect(layer.input({ type: 'up', x: b.x, y: b.y, pointerType: 'touch', time: 510 }, env, NODES)).toBe(true)
+    expect(layer.sigil).toBe('12')
+  })
+
   it('without a pointer type, a press with no hover before it is treated as touch', () => {
     const r = rig()
     const a = NODES[3]

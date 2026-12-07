@@ -18,6 +18,7 @@ const PARTS = {
 } as const
 const BERLIN_WALL = new Intl.DateTimeFormat('en-GB', { ...PARTS, timeZone: 'Europe/Berlin' })
 const UTC_WALL = new Intl.DateTimeFormat('en-GB', { ...PARTS, timeZone: 'UTC' })
+const MAX_HOURS_PER_SECOND = 24
 
 /** The moment at which the clocks in Berlin show this wall time (month 1..12). */
 export function berlinTime(y: number, mo: number, d: number, h = 0, mi = 0, s = 0): Date {
@@ -34,26 +35,32 @@ export function berlinTime(y: number, mo: number, d: number, h = 0, mi = 0, s = 
 export function createClock(search: string, real: () => number = Date.now): Clock {
   const q = new URLSearchParams(search)
   const at = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(q.get('at') ?? '')
-  const fast = Math.max(0, Number(q.get('fast')) || 0)
+  const speed = Number(q.get('fast'))
+  const fast = Number.isFinite(speed) ? Math.min(MAX_HOURS_PER_SECOND, Math.max(0, speed)) : 0
   const start = real()
   const n = (i: number): number => Number(at?.[i] ?? 0)
   const origin = at ? berlinTime(n(1), n(2), n(3), n(4), n(5), n(6)).getTime() : start
   const rate = fast > 0 ? fast * 3600 : 1
   return {
     fast: fast > 0,
-    now: () => new Date(origin + (real() - start) * rate),
+    now: () => {
+      const current = real()
+      const date = new Date(origin + (current - start) * rate)
+      return Number.isNaN(date.getTime()) ? new Date(current) : date
+    },
   }
 }
 
-const TIME = new Intl.DateTimeFormat('en-GB', {
+const TIME_OPTIONS = {
   timeZone: 'Europe/Berlin',
   hour: '2-digit',
   minute: '2-digit',
-  second: '2-digit',
   hourCycle: 'h23',
-})
+} as const
+const TIME = new Intl.DateTimeFormat('en-GB', { ...TIME_OPTIONS, second: '2-digit' })
+const MINUTES = new Intl.DateTimeFormat('en-GB', TIME_OPTIONS)
 
 /** "22:14:03": the time in Berlin. */
-export function berlinClock(date: Date): string {
-  return TIME.format(date)
+export function berlinClock(date: Date, seconds = true): string {
+  return (seconds ? TIME : MINUTES).format(date)
 }

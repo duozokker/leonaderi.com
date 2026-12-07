@@ -27,9 +27,9 @@
     "scene": {
       "file": "scene.mp3",
       "format": "MP3, 80 kbps CBR, 32000 Hz, mono",
-      "bytes": 318284,
-      "duration_ms": 31753,
-      "note": "slices carry 40 ms of silence either side; 300 ms of silence between sounds; the train (once after the rocket) was cut off with a lossless frame copy (ffmpeg -c copy -t 31.75): every sample before it decodes identically",
+      "bytes": 284444,
+      "duration_ms": 28369,
+      "note": "slices carry 40 ms of silence either side; 300 ms of silence between sounds; the rocket and train were cut off with lossless frame copies, preserving the decoded piano and bell",
       "map": {
         "piano_low": [
           210,
@@ -46,10 +46,6 @@
         "bell": [
           21950,
           6280
-        ],
-        "rocket": [
-          28450,
-          3181
         ]
       }
     }
@@ -58,8 +54,7 @@
     "piano_low": 1,
     "piano": 1,
     "piano_high": 1,
-    "bell": 1,
-    "rocket": 0.5
+    "bell": 1
   },
   "limits": {
     "piano": {
@@ -75,10 +70,6 @@
       "cooldown_ms": 250
     },
     "bell": {
-      "voices": 1,
-      "cooldown_ms": 4000
-    },
-    "rocket": {
       "voices": 1,
       "cooldown_ms": 4000
     }
@@ -138,20 +129,6 @@
       "slice_ms": [
         21950,
         6280
-      ]
-    },
-    "rocket": {
-      "sprite": "scene",
-      "design": "recipe/rocket_soft",
-      "made": "earshot make --recipe recipes/rocket_soft.json --n 3 --mono -o rocket.wav   # take 3",
-      "edits": "band 40-900 Hz, fade 300/900 ms; played at gain 0.5 (-6 dB), so it sits well under the bell",
-      "duration_ms": 3100.8,
-      "peak_dbfs": -19,
-      "lufs": -36.2,
-      "centroid_hz": 207,
-      "slice_ms": [
-        28450,
-        3181
       ]
     }
   }

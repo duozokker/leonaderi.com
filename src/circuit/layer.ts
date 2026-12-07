@@ -8,6 +8,7 @@
  * selection, links and scrolling.
  */
 import type { Env, PointerInput } from '../ascii/types.ts'
+import { MOUSE_SLOP, TOUCH_HOLD_MS, vesselReach } from './gesture.ts'
 import { drawCircuit, veilCircuit, type CircuitNode, type Pt, type ThreadView, type View } from './draw.ts'
 import {
   advance,
@@ -40,6 +41,7 @@ export type CircuitPointer = {
   readonly x: number
   readonly y: number
   readonly pointerType?: string
+  readonly time?: number
 }
 
 /** Where the sigil is kept. The default reads and writes the URL hash and localStorage `circle`. */
@@ -50,7 +52,7 @@ export type CircuitOptions = {
   readonly tickMs?: number
   /** null: keep nothing. Default: URL hash, then localStorage. */
   readonly persist?: Persist | null
-  /** Clock for gesture timing in ms (default performance.now): env.t stands still under reduced motion. */
+  /** Override pointer timestamps for tests. */
   readonly now?: () => number
   /** Called when a touch gesture is claimed (default: an 8 ms vibration where supported). */
   readonly vibrate?: () => void
@@ -92,8 +94,6 @@ export type CircuitLayer = {
   readonly burning: number
 }
 
-const MOUSE_SLOP = 8
-const TOUCH_HOLD_MS = 350
 const SNAP = { mouse: 24, touch: 32 }
 const LEAN = { radius: 64, dragRadius: 48, max: 4.5, easeMs: 40 }
 /** The share of a tick in which fronts move; the rest of the tick holds still. */
@@ -153,7 +153,6 @@ type Gesture = {
 
 export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
   const tickMs = options.tickMs ?? TICK_MS
-  const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()))
   const persist = options.persist === undefined ? browserPersist() : options.persist
   const vibrate =
     options.vibrate ??
@@ -303,7 +302,7 @@ export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
     for (let v = 0; v < Math.min(10, nodes.length); v++) {
       const n = nodes[v]
       const d = Math.hypot(x - n.x, y - n.y)
-      const reach = Math.max(n.r, 12) + (touch ? 12 : 6)
+      const reach = vesselReach(n.r, touch)
       if (d <= reach && d < bestD) {
         best = v as Vessel
         bestD = d
@@ -329,10 +328,10 @@ export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
     return best
   }
 
-  function isTouch(e: CircuitPointer): boolean {
+  function isTouch(e: CircuitPointer, t: number): boolean {
     if (e.pointerType) return e.pointerType !== 'mouse'
     // without a pointer type: a mouse is always seen hovering where it presses, a finger arrives from nowhere
-    return !(lastMove && Math.hypot(lastMove.x - e.x, lastMove.y - e.y) < 3 && now() - lastMove.at < 2000)
+    return !(lastMove && Math.hypot(lastMove.x - e.x, lastMove.y - e.y) < 3 && t - lastMove.at < 2000)
   }
 
   function finish(g: Gesture, env: Env): void {
@@ -364,9 +363,9 @@ export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
     load()
     still = env.still
     if (nodes.length < 10) return false
-    const t = now()
+    const t = options.now?.() ?? e.time ?? env.t * 1000
     if (e.type === 'down') {
-      const touch = isTouch(e)
+      const touch = isTouch(e, t)
       const v = hit(nodes, e.x, e.y, touch)
       gesture = null
       foreign = v === null
@@ -460,7 +459,7 @@ export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
     const dt = lastT === null ? 0 : (env.t - lastT) * 1000
     lastT = env.t
     if (nodes.length >= 10) updateLean(env, nodes, dt)
-    if (awake() && !env.still && now() >= pauseUntil) {
+    if (awake() && !env.still && env.t >= pauseUntil) {
       if (advance(clock, dt)) tick(env.t)
     } else clock.acc = 0
     p = env.still ? 1 : easeOut(Math.min(1, Math.max(0, (env.t - tickAt) * 1000) / (tickMs * MOVE_SHARE)))
@@ -520,8 +519,8 @@ export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
     load()
     if (!awake()) return
     clock.acc = 0
-    pauseUntil = now() + 1200
     const t = lastT ?? 0
+    pauseUntil = t + 1.2
     if (direction === 1) {
       tick(t)
       return

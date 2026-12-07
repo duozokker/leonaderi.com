@@ -33,3 +33,6 @@ leonaderi-world-export/
 .gstack/
 
 /tools/ascii/node_modules/
+
+# development renders of the ASCII tools
+/tools/ascii/out/

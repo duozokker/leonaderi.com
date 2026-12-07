@@ -6,9 +6,9 @@
     /tmp/earshot-venv/bin/python -I tools/sound/build.py --venv /tmp/earshot-venv [--keep out/]
 
 Rendered from code; no audio file is downloaded: earshot (the owner's tool) renders the piano (its upright-piano
-model, played pp), the bell and the rocket; the same command gives the same take. Then plain edits: detuned strings,
+model, played pp) and the bell; the same command gives the same take. Then plain edits: detuned strings,
 filters, a synthetic room. (The interface clockwork and ui.wav are gone: reading the page is silent. The great
-circle's tones are synthesised in the browser, src/sound/tones.ts. The train was dropped: nothing played it.)
+circle's tones are synthesised in the browser, src/sound/tones.ts. The unused train and rocket were dropped.)
 
 Every level is baked into the files (gain 1 in the palette): what measure.py reports is what plays.
 Outputs: public/sound/scene.mp3 and src/sound/palette.json.
@@ -172,14 +172,8 @@ def bell(x: np.ndarray, sr: int) -> np.ndarray:
     return trim_tail(y[: int(SR * 6.2)], 48, 1800)
 
 
-def passby(x: np.ndarray, sr: int, hp: float, lp: float, fade_in: float, fade_out: float) -> np.ndarray:
-    y = resample(filt(x, hp=hp, lp=lp, sr=sr), sr)
-    return fade(y, fade_in, fade_out)
-
-
 # ------------------------------------------------------------------------------------------------- the palette
-# peak: the sample peak each sound is set to (dBFS). Everything sits at -14 dBFS or lower. gain 1 everywhere but
-# the rocket (played 6 dB down, under the bell): the levels are in the files.
+# peak: the sample peak each sound is set to (dBFS). Everything sits at -14 dBFS or lower.
 SOUNDS = {
     **{name: dict(sprite='scene', peak=-14, lufs=-31.3, design=f'note/felt_piano (upright, pp, {v["note"]})',
                   make=['--sound', 'note/felt_piano', '--pitch', v['note'], '--energy', '-1'], n=3, take=1,
@@ -187,16 +181,13 @@ SOUNDS = {
        for name, v in PIANO_SAMPLES.items()},
     'bell': dict(sprite='scene', peak=-17, design='note/church_bell (strike A3)', make=['--sound', 'note/church_bell', '--pitch', 'A3'], n=2, take=1,
                  edits='band 60-1400 Hz, 22 ms fade-in, room RT60 3.6/2.6/1.1 s, 70 ms pre-delay, wet +4 dB over dry, tail cut at -60 dB with a 1.5 s fade'),
-    'rocket': dict(sprite='scene', peak=-19, design='recipe/rocket_soft', make=['--recipe', 'recipes/rocket_soft.json'], n=3, take=3,
-                   edits='band 40-900 Hz, fade 300/900 ms'),
 }
-GAINS = {n: (0.5 if n == 'rocket' else 1.0) for n in SOUNDS}
+GAINS = dict.fromkeys(SOUNDS, 1.0)
 LIMITS = {
     'piano': dict(voices=6, cooldown_ms=250),   # the sky music schedules its notes (`when`), so it skips cooldowns
     'piano_low': dict(voices=6, cooldown_ms=250),
     'piano_high': dict(voices=6, cooldown_ms=250),
     'bell': dict(voices=1, cooldown_ms=4000),
-    'rocket': dict(voices=1, cooldown_ms=4000),
 }
 MASTER = 1.0
 
@@ -234,8 +225,7 @@ def main() -> None:
         work = Path(tmp)
         for name, p in SOUNDS.items():
             x, sr = earshot(a.venv, work, name, p['make'], p['n'], p['take'])
-            y = {'piano': lambda: piano(x, sr), 'piano_low': lambda: piano(x, sr), 'piano_high': lambda: piano(x, sr), 'bell': lambda: bell(x, sr),
-                 'rocket': lambda: passby(x, sr, 40, 900, 300, 900)}[name]()
+            y = bell(x, sr) if name == 'bell' else piano(x, sr)
             y = to_peak(y, p['peak'])
             if 'lufs' in p:                      # the piano samples: one loudness, the peak only a ceiling
                 y = y * 10 ** ((p['lufs'] - measure(y, SR)['lufs']) / 20)

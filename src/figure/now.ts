@@ -6,6 +6,7 @@
  */
 
 import type { CircuitLayer, CircuitNode } from '../circuit/layer.ts'
+import { MOUSE_SLOP, TOUCH_HOLD_MS, vesselReach } from '../circuit/gesture.ts'
 import type { Env, Label, PointerInput, Scene } from '../ascii/types.ts'
 import { type G, PAPER, TAU, clamp, disc, ink, line, mod, ring } from './ink.ts'
 import { PRODUCT_STAMPS, createSurface, drawStamp, stampSquare } from './stamps.ts'
@@ -39,6 +40,7 @@ const state = {
   stand: 0,
   held: false,
   second: 0,
+  stone: false,
 }
 
 /**
@@ -89,6 +91,7 @@ export function resetRing(): void {
   state.drag = null
   state.held = false
   state.stand = 0
+  state.stone = false
 }
 
 /* Geometry */
@@ -331,6 +334,7 @@ export function circleInput(event: PointerInput, env: Env, c: Circle, quiet: Rec
     drag.turned += d
     const target = Math.round((drag.turned / TAU) * 60)
     if (target === drag.moved) return true
+    state.stone = true
     const step = target > drag.moved ? 1 : -1
     for (let at = drag.moved; at !== target; at += step) toothedRing.onCrank?.(step)
     drag.moved = target
@@ -350,33 +354,50 @@ export function circleInput(event: PointerInput, env: Env, c: Circle, quiet: Rec
 
 /** What plays the circuit's sounds: `playCircuitSounds` of src/circuit/sound.ts, never the stage's `play`. */
 type CircuitVoice = (names: readonly string[], awake: boolean) => unknown
+type CircuitInput = { event: PointerInput; env: Env }
 
 let layer: CircuitLayer | null = null
 let voice: CircuitVoice | null = null
-let wired = false
+let startCircuit: (() => void) | undefined
+let waiting: CircuitInput[] = []
 /** The circuit's ticks the ring has already followed, and the moment the circuit was last touched. */
 const follow = { ticks: 0, stirred: -Infinity, pressed: false }
 
-/**
- * The circuit exists in a browser only, and is fetched when the great circle is first drawn there: stills and
- * tests draw the circle without it, unless one is given.
- */
-function circuit(): CircuitLayer | null {
-  if (!wired) {
-    wired = true
-    if (typeof window !== 'undefined') {
-      void import('../circuit/index.ts').then(
-        (m) => useCircuit(m.createCircuit(), m.playCircuitSounds),
-        () => undefined,
-      )
-    }
+/** The build substitutes the emitted circuit entry URL for this development URL. */
+const circuitSource = (): string => new URL('../circuit/index.ts', import.meta.url).href
+
+function mountCircuit(box: HTMLElement, redraw: () => void): void {
+  let loading = false
+  let attempts = 0
+  startCircuit = () => {
+    if (loading || layer) return
+    loading = true
+    const url = new URL(circuitSource())
+    // The browser caches a failed module load by URL for the lifetime of the page.
+    attempts++
+    if (attempts > 1) url.searchParams.set('retry', String(attempts))
+    void import(/* @vite-ignore */ url.href).then((m: typeof import('../circuit/index.ts')) => {
+      const inputs = waiting
+      waiting = []
+      useCircuit(m.createCircuit(), m.playCircuitSounds)
+      for (const { event, env } of inputs) inputCircuit(event, env)
+      redraw()
+    }).catch((error: unknown) => {
+      loading = false
+      waiting = []
+      if (attempts === 1) console.warn('Could not load the great circle circuit.', error)
+    })
   }
-  return layer
+  const near = new IntersectionObserver(([entry]) => {
+    if (!entry?.isIntersecting) return
+    near.disconnect()
+    startCircuit?.()
+  }, { rootMargin: '400px' })
+  near.observe(box)
 }
 
 /** Puts a circuit into the great circle (or takes it out with null): for tests. */
 export function useCircuit(next: CircuitLayer | null, sounds: CircuitVoice | null = null): void {
-  wired = true
   layer = next
   voice = next ? sounds : null
   follow.ticks = next ? next.ticks : 0
@@ -397,12 +418,46 @@ function circuitNodes(env: Env): CircuitNode[] {
   return nowNodes(env).map((node) => ({ ...node, symbol: node.symbol ?? '' }))
 }
 
+function overVessel(event: PointerInput, nodes: readonly CircuitNode[]): boolean {
+  return nodes.some((n) => Math.hypot(event.x - n.x, event.y - n.y) <= vesselReach(n.r, event.pointerType !== 'mouse'))
+}
+
+function inputCircuit(event: PointerInput, env: Env): boolean {
+  if (!layer) return false
+  const nodes = circuitNodes(env)
+  if (event.type === 'down') follow.pressed = overVessel(event, nodes)
+  if (follow.pressed) follow.stirred = env.t
+  const taken = layer.input(event, env, nodes)
+  if (event.type === 'up' || event.type === 'cancel') {
+    const pressed = follow.pressed
+    follow.pressed = false
+    return taken || pressed
+  }
+  return taken
+}
+
+/** Preserve one gesture, including its original timestamps, until the same circuit input can replay it. */
+function bufferCircuitInput(event: PointerInput, env: Env): boolean {
+  const first = waiting[0]
+  const last = waiting.at(-1)?.event.type
+  if (!first || last === 'up' || last === 'cancel') return false
+  const { event: down } = first
+  waiting.push({ event, env })
+  if (event.type !== 'move') return false
+  const moved = Math.hypot(event.x - down.x, event.y - down.y) > MOUSE_SLOP
+  if (event.pointerType === 'mouse') return moved
+  const elapsed = (event.time ?? env.t * 1000) - (down.time ?? first.env.t * 1000)
+  if (elapsed >= TOUCH_HOLD_MS) return true
+  if (moved) waiting = []
+  return false
+}
+
 /**
  * One frame of the circuit. While wires run, the ring leaves the seconds and steps a tooth with every tick.
  * The circuit is not told where the pointer hovers: nothing on the sheet follows the pointer.
  */
 function stepCircuit(env: Env): boolean {
-  const c = circuit()
+  const c = layer
   if (!c) return false
   const names = c.step({ ...env, pointer: null }, circuitNodes(env))
   voice?.(names, c.awake)
@@ -425,6 +480,7 @@ export const now: Scene & { fps: number } = {
   // Raised while a mark surfaces or sinks, so that it does so smoothly; otherwise the scene steps with the seconds.
   fps: 0,
   height: HEIGHT.now,
+  mount: mountCircuit,
   draw(g, env) {
     const s = sheet('now', env)
     state.second = env.second
@@ -432,7 +488,7 @@ export const now: Scene & { fps: number } = {
     const top = s.circle.y - s.circle.r
     if (s.rooted && top > 0) drawTrunk(g, s, 0, top + 2, [top])
     drawGreatCircle(g, env, s)
-    circuit()?.draw(g, env, circuitNodes(env))
+    layer?.draw(g, env, circuitNodes(env))
   },
   labels(env) {
     const s = sheet('now', env)
@@ -456,18 +512,20 @@ export const now: Scene & { fps: number } = {
   },
   input(event, env) {
     const s = sheet('now', env)
-    const c = circuit()
-    if (c) {
-      // The circuit first: it takes a gesture only when it began on a vessel and has proved itself.
-      const nodes = circuitNodes(env)
-      if (event.type === 'down') follow.pressed = nodes.some((n) => Math.hypot(event.x - n.x, event.y - n.y) <= Math.max(n.r, 12) + 12)
-      if (follow.pressed) follow.stirred = env.t
-      if (c.input(event, env, nodes)) return true
-      // A press on a vessel that was not a drag: drawn again when it is let go, without taking the gesture.
-      if (event.type === 'up' && follow.pressed) {
-        follow.pressed = false
-        return true
+    if (event.type === 'down') {
+      if (layer) {
+        if (inputCircuit(event, env)) return true
+        if (follow.pressed) return false
+      } else if (startCircuit) {
+        startCircuit()
+        if (overVessel(event, circuitNodes(env))) {
+          waiting = [{ event, env }]
+          return false
+        }
       }
+    } else {
+      if (layer && inputCircuit(event, env)) return true
+      if (bufferCircuitInput(event, env)) return true
     }
     return circleInput(event, env, s.circle, s.nowZone)
   },
@@ -476,5 +534,9 @@ export const now: Scene & { fps: number } = {
     settle(env)
     const lively = stepCircuit(env)
     now.fps = stage.busy || lively ? 30 : 0
+    if (state.stone) {
+      state.stone = false
+      return ['stone']
+    }
   },
 }

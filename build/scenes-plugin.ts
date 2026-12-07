@@ -122,8 +122,22 @@ export function injectScenes(source: string, stills: readonly SceneStill[]): str
 }
 
 export function scenesPlugin(): Plugin {
+  let building = false
   return {
     name: 'scene-stills',
+    enforce: 'pre',
+    configResolved(config) {
+      building = config.command === 'build'
+    },
+    transform(code, id) {
+      if (!building || id !== resolve(import.meta.dirname, '../src/figure/now.ts')) return
+      const source = "new URL('../circuit/index.ts', import.meta.url).href"
+      const circuit = resolve(import.meta.dirname, '../src/circuit/index.ts')
+      if (!code.includes(source)) this.error('Missing circuit entry URL in now.ts')
+      // Emit a lazy entry whose URL the browser can alter after a failed module request.
+      const ref = this.emitFile({ type: 'chunk', id: circuit, name: 'circuit', preserveSignature: 'strict' })
+      return code.replace(source, `import.meta.ROLLUP_FILE_URL_${ref}`)
+    },
     transformIndexHtml: {
       order: 'pre',
       handler(html) {

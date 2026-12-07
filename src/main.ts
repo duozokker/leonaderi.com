@@ -1,4 +1,3 @@
-import './style.css'
 import { NARROW_BELOW } from './ascii/render.ts'
 import { createStage } from './ascii/stage.ts'
 import { berlinClock, createClock } from './clock.ts'
@@ -31,17 +30,23 @@ const stage = createStage({
 })
 
 initMotion()
-initGloss()
-onMotionChange((allowed) => stage.setStill(!allowed))
+initGloss(stage.setHighlight)
 sound.initSound()
 
 // The clock beside "Berlin": the bottom of the sheet is the present.
 const clockEl = document.querySelector<HTMLElement>('[data-clock]')
-const showTime = (): void => {
-  if (clockEl) clockEl.textContent = ` ${berlinClock(clock.now())}`
-  setTimeout(showTime, 1000 - (Date.now() % 1000) + 5)
-}
-showTime()
+let clockTimer: number
+onMotionChange((allowed) => {
+  stage.setStill(!allowed)
+  clearTimeout(clockTimer)
+  if (!clockEl) return
+  const period = allowed ? 1000 : 60_000
+  const showTime = (): void => {
+    clockEl.textContent = ` ${berlinClock(clock.now(), allowed)}`
+    clockTimer = window.setTimeout(showTime, period - (Date.now() % period) + 5)
+  }
+  showTime()
+})
 
 // ---------- sound. Reading is silent: no sound on hover, on links or buttons, or when a city comes into view.
 // The scenes ask for their few sounds through the stage; here only the sky's music is started and stopped.

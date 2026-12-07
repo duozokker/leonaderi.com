@@ -22,7 +22,7 @@ export type Env = {
   /** Where this scene's box starts inside the whole figure, and the height of the whole figure. */
   readonly pageTop: number
   readonly pageHeight: number
-  /** The moment being drawn. `second` is whole seconds since the epoch. */
+  /** The moment being drawn, frozen when still. `second` is whole seconds since the epoch. */
   readonly date: Date
   readonly second: number
   /** Seconds as a float for continuous motion. Does not advance when `still` is true. */
@@ -67,6 +67,8 @@ export type PointerInput = {
   readonly x: number
   readonly y: number
   readonly pointerType?: 'mouse' | 'touch' | 'pen'
+  /** The DOM event's timestamp in milliseconds, independent of the scene clock. */
+  readonly time?: number
 }
 
 export type Scene = {
@@ -87,6 +89,8 @@ export type Scene = {
    * They are written into the page at build time, so the box has its final size before any script runs.
    */
   readonly height: { readonly wide: string; readonly narrow: string }
+  /** Called once for the mounted box. `redraw` requests a frame through the stage's normal scheduler. */
+  mount?(box: HTMLElement, redraw: () => void): void
   /** Draws the scene: black on white, `rgba(0,0,0,a)` for tone. Must be a pure function of `env` and scene state. */
   draw(g: CanvasRenderingContext2D, env: Env): void
   /**

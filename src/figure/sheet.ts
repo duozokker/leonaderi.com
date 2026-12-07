@@ -136,9 +136,9 @@ export const ORBIT = 0.63
 function frame(env: Env, h: number): { axis: number; circle: Circle } {
   const w = env.w
   if (env.narrow) {
-    // Wider than the window: the rim leaves the box left and right, the vessels stay inside.
+    // Leave room for the stroke at both sides of the rim.
     const axis = Math.round(w / 2)
-    const r = Math.min(Math.min(w, NARROW_MAX) * 0.55, (h - 54) / 2)
+    const r = Math.min(Math.min(w, NARROW_MAX) / 2 - 5, (h - 54) / 2)
     return { axis, circle: { x: axis, y: h - 14 - r, r } }
   }
   // Too large for its box: the top of the rim rises into the scene above, and on the left the rim (nothing
@@ -152,12 +152,12 @@ function frame(env: Env, h: number): { axis: number; circle: Circle } {
   // On a large window the circle grows with it. On a small one it shrinks a little before it would leave the
   // trunk: the largest radius whose vessels still pass the text with the centre on the axis.
   const onAxis = (hi - edge) / (ORBIT + 0.056)
-  const r0 = Math.max(150, Math.min(860, (h - 22) / 1.72, fit, onAxis >= 380 ? onAxis : Infinity))
+  const r0 = Math.min(860, (h - 22) / 1.72, fit, onAxis >= 380 ? onAxis : Infinity)
   const need = edge + vesselRadius(r0) + ORBIT * r0
   const axis = Math.round(hi < lo ? w / 2 : clamp(Math.max(w * 0.6, need), lo, hi))
   // Where the window is too narrow for both, the circle leaves the axis rather than cover the text.
   const x = Math.max(axis, Math.round(need))
-  const r = Math.max(120, Math.min(r0, w - 8 - x))
+  const r = Math.min(r0, (w - 5 - x) / 1.011)
   return { axis, circle: { x, y: h - 22 - r, r } }
 }
 

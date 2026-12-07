@@ -3,10 +3,9 @@
  * link, on a button or on scrolling past a city. What remains:
  *
  *   stone    the great circle's ring settles into a new position when the reader turns it (at most every 700 ms);
- *            synthesised (tones.ts). The ring's old names tick_1..3 and clack are accepted and play it.
+ *            synthesised (tones.ts).
  *   wake     the hidden circuit wakes (circuit/sound.ts); synthesised, fuller and longer
  *   bell     the cathedral's bell: one far stroke (scene.mp3)
- *   rocket   the sky scene's soft rise (scene.mp3), under the bell
  *   piano    the sky music only (ambient.ts): never played by anything else
  *
  * Nothing is created or fetched before the visitor's first click; after it, scene.mp3 is fetched once.
@@ -21,19 +20,20 @@
  * `piano` is three samples of one instrument (C3, A3, C5); play('piano', { rate }) picks the nearest one, so a
  * note is never moved by more than about nine semitones. Levels are baked into the files: gain 1 is the design.
  */
-// named imports: the bundler drops `sounds` (provenance: how each sound was made, measurements) from the page
+// Named imports let the bundler drop the sound provenance and measurements.
 import { gains, limits, master, piano_samples, sprites } from './palette.json'
+import { setBellPlayer } from '../figure/cities.ts'
 import { createAmbient } from './ambient.ts'
-import { createEngine, familyOf, type Engine, type PlayOptions, type SoundDef } from './engine.ts'
+import { BELL_PENDING_MS, createEngine, familyOf, type Engine, type PlayOptions, type SoundDef } from './engine.ts'
 import { AMBIENT_FADE_IN, AMBIENT_FADE_OUT } from './sky-gate.ts'
 import { STONE_MS, TONES } from './tones.ts'
 
-export const SOUND_NAMES = ['stone', 'wake', 'bell', 'rocket', 'piano'] as const
+export const SOUND_NAMES = ['stone', 'wake', 'bell', 'piano'] as const
 
 export type SoundName = (typeof SOUND_NAMES)[number]
 export type SoundOptions = Pick<PlayOptions, 'rate' | 'gain' | 'when'>
 
-/** names the great circle's ring still sends (src/figure/now.ts): each is the ring settling, so it plays `stone` */
+/** Older names for the ring settling. */
 export const RING_NAMES: Readonly<Record<string, SoundName>> = { tick_1: 'stone', tick_2: 'stone', tick_3: 'stone', clack: 'stone' }
 
 /** the channel the sky music plays into, so it can fade */
@@ -62,6 +62,7 @@ export function paletteOptions(p: Palette, base = '/') {
       if (!slice) continue
       const limit = p.limits[familyOf(name)]
       sounds[name] = { sprite, slice, gain: p.gains[name] ?? 0, voices: limit?.voices ?? 1, cooldownMs: limit?.cooldown_ms ?? 0 }
+      if (name === 'bell') sounds[name].pendingMs = BELL_PENDING_MS
     }
   }
   const urls: Record<string, string> = {}
@@ -99,12 +100,14 @@ export function initSound(): () => void {
     if (typeof document === 'undefined') return () => {}
     unbind?.()
     unbind = get().bind(document)
+    setBellPlayer((valid) => get().play('bell', { valid }))
   } catch {
     /* the site is silent, not broken */
   }
   return () => {
     unbind?.()
     unbind = undefined
+    setBellPlayer()
   }
 }
 

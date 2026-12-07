@@ -8,7 +8,7 @@
  * scene asks for it by name. The switch itself is silent.
  *
  * A sound asked for before it can play (no click yet, the context suspended, its sprite still loading) is
- * remembered for PENDING_MS and plays when it can, but only one, only when not scheduled, and before the first
+ * remembered for its pending window and plays when it can, but only one, only when not scheduled, and before the first
  * click only when it came from a press (a pointerdown less than PRESS_MS before): the bell struck by the click that
  * also unlocks audio is heard; a sound a scroll asked for is not saved up for the first click.
  *
@@ -31,6 +31,8 @@ export interface SoundDef {
   voices?: number
   /** minimum ms between two starts that are not scheduled with `when`. Default 0. */
   cooldownMs?: number
+  /** Override the normal wait for a sound that should keep its first request, such as a bell strike. */
+  pendingMs?: number
 }
 
 export interface EngineOptions {
@@ -59,6 +61,8 @@ export interface PlayOptions {
   when?: number
   /** a named channel (see fade) instead of the bus */
   channel?: string
+  /** Whether the request still makes sense when playback can start. */
+  valid?: () => boolean
 }
 
 export interface Engine {
@@ -79,6 +83,7 @@ export interface Engine {
 }
 
 export const PENDING_MS = 2500
+export const BELL_PENDING_MS = 10_000
 export const PRESS_MS = 1000
 const noop = (): void => {}
 
@@ -187,7 +192,7 @@ export function createEngine(o: EngineOptions): Engine {
     const p = pending
     if (!p) return
     const def = o.sounds[p.name]
-    if (!def || now() - p.at >= PENDING_MS) {
+    if (!def || now() - p.at >= (def.pendingMs ?? PENDING_MS) || p.opts.valid?.() === false) {
       pending = undefined
       return
     }
@@ -271,14 +276,17 @@ export function createEngine(o: EngineOptions): Engine {
   function start(name: string, opts: PlayOptions = {}): boolean {
     try {
       const def = o.sounds[name]
-      if (!def || !audible()) return false
+      if (!def || !audible() || opts.valid?.() === false) return false
       const scheduled = opts.when !== undefined
       const c = ctx
       if (!c || !bus || !ready(def)) {
         // Not yet: remember one unscheduled request. A scheduled note never waits (late is worse than none), and
         // before the first click only a press may leave one (see the header).
         if (!scheduled && (c || now() - lastPress < PRESS_MS)) {
-          pending = { name, opts, at: now() }
+          const waiting = pending && o.sounds[pending.name]?.pendingMs
+          if (!waiting || !pending || now() - pending.at >= waiting || pending.opts.valid?.() === false) {
+            pending = { name, opts, at: now() }
+          }
           if (c && def.sprite) load(def.sprite)
         }
         return false
@@ -372,7 +380,10 @@ export function createEngine(o: EngineOptions): Engine {
   // A click and nothing else unlocks: a key press or a pointer going down (a scroll, a text selection, a Tab) must
   // not create the audio context or fetch a sprite. A control activated from the keyboard arrives as a click too.
   // The listener stays: a later click also resumes a context the system has suspended.
-  const onVisible = (): void => follow()
+  const onVisible = (): void => {
+    if (doc?.hidden) pending = undefined
+    follow()
+  }
 
   if (doc) {
     doc.addEventListener('click', unlock, true)

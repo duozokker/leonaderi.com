@@ -4,6 +4,7 @@
  */
 
 import type { Env, Label, Scene } from '../ascii/types.ts'
+import { NARROW_BELOW } from '../ascii/render.ts'
 import { type G, PAPER, clamp, ink } from './ink.ts'
 import { type Arm, ARMS, type CityId, HEIGHT, type Rect, type Sheet, clearZone, drawArms, drawSeal, drawTrunk, sheet } from './sheet.ts'
 import { LIFE_STAMPS, createSurface, drawStamp } from './stamps.ts'
@@ -277,16 +278,35 @@ function parkLayout(env: Env, s: Sheet): { seal: number; park: Placed } {
 
 /* Scenes */
 
-/** The cathedral's bell: where a press began, the second it last rang, and what is waiting to be played. */
-const bell = { press: null as { x: number; y: number } | null, rang: -Infinity, sounds: [] as string[] }
-/** It rings at most once in this many seconds. */
-const BELL_REST = 4
+/** Where a bell press began and when the last strike was requested. */
+const bell = { press: null as { x: number; y: number } | null, rang: -Infinity }
+/** It rings at most once in this many milliseconds. */
+const BELL_REST = 4000
+const CLICK_SLOP = 6
+let strikeBell: ((visible: () => boolean) => void) | undefined
+
+/** The browser sound setup connects the bell at pointer release, before the next stage frame. */
+export function setBellPlayer(play?: (visible: () => boolean) => void): void {
+  strikeBell = play
+}
+
+/** Whether any of the cathedral is still inside the window when a pending strike is ready. */
+function cathedralVisible(strike: Env): boolean {
+  if (typeof document === 'undefined') return false
+  const box = document.querySelector<HTMLElement>('[data-scene="mainz"]')
+  if (!box) return false
+  const bounds = box.getBoundingClientRect()
+  const env = { ...strike, w: box.clientWidth, h: box.clientHeight, narrow: innerWidth < NARROW_BELOW }
+  const { dom } = mainzLayout(env, sheet('mainz', env))
+  const left = bounds.left + dom.x
+  const top = bounds.top + dom.y
+  return left < innerWidth && left + dom.w > 0 && top < innerHeight && top + dom.h > 0
+}
 
 /** Forgets the bell: for tests. */
 export function resetBell(): void {
   bell.press = null
   bell.rang = -Infinity
-  bell.sounds = []
 }
 
 /** The frames a second the river needs. */
@@ -320,24 +340,26 @@ export const mainz: Scene & { fps: number } = {
       bell.press = { x: event.x, y: event.y }
       return false
     }
-    if (event.type === 'move') return false
     const from = bell.press
+    const moved = from && Math.hypot(event.x - from.x, event.y - from.y) > CLICK_SLOP
+    if (event.type === 'move') {
+      if (moved) bell.press = null
+      return false
+    }
     bell.press = null
-    if (event.type !== 'up' || !from || Math.hypot(event.x - from.x, event.y - from.y) > 6) return false
+    if (event.type !== 'up' || !from || moved) return false
+    const selection = typeof document === 'undefined' ? null : document.getSelection()
+    if (selection && !selection.isCollapsed) return false
     const { dom } = mainzLayout(env, sheet('mainz', env))
     if (event.x < dom.x || event.x > dom.x + dom.w || event.y < dom.y || event.y > dom.y + dom.h) return false
-    if (env.second - bell.rang < BELL_REST) return false
-    bell.rang = env.second
-    bell.sounds.push('bell')
-    // True, so that the renderer comes round at once and plays it.
+    const time = event.time ?? env.second * 1000
+    if (time - bell.rang < BELL_REST) return false
+    bell.rang = time
+    strikeBell?.(() => cathedralVisible(env))
     return true
   },
   step(env) {
     mainz.fps = settle('mainz', env) ? 30 : RIVER_FPS
-    if (bell.sounds.length === 0) return
-    const out = bell.sounds
-    bell.sounds = []
-    return out
   },
 }
 
