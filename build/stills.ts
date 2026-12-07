@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas'
 import { labelsMarkup } from '../src/ascii/labels.ts'
 import { cssLength, type Viewport } from '../src/ascii/length.ts'
-import { cellOf, drawTone, drawVeil, gridOf, preText, toRows, type Surface } from '../src/ascii/render.ts'
+import { cellOf, drawTone, drawVeil, gridOf, NARROW_BELOW, preText, toRows, type Surface } from '../src/ascii/render.ts'
 import type { Env, Scene } from '../src/ascii/types.ts'
 import { berlinTime } from '../src/clock.ts'
 import { sunAt } from '../src/sun.ts'
@@ -37,6 +37,7 @@ export type SceneStill = {
   readonly height: { readonly wide: string; readonly narrow: string }
   readonly wide: Still
   readonly narrow: Still
+  readonly compact?: Still
 }
 
 function surface(): Surface & { toDataURL(): string } {
@@ -90,18 +91,21 @@ export async function renderStills(scenes: readonly Scene[], date = stillMoment(
   const sun = sunAt(date)
   const loaded = await plates(scenes.flatMap((scene) => scene.plates ?? []))
 
-  const layout = (view: Viewport, narrow: boolean): Still[] => {
+  const layout = (view: Viewport, narrow: boolean, only?: string): Still[] => {
     const heights = scenes.map((scene) => Math.round(cssLength(narrow ? scene.height.narrow : scene.height.wide, view)))
     const pageHeight = heights.reduce((a, b) => a + b, 0)
     let pageTop = 0
-    return scenes.map((scene, i) => {
+    return scenes.flatMap((scene, i) => {
+      const top = pageTop
+      pageTop += heights[i]
+      if (only && scene.id !== only) return []
       const cell = cellOf(scene)
       const env: Env = {
         w: view.w,
         h: heights[i],
         cell,
         narrow,
-        pageTop,
+        pageTop: top,
         pageHeight,
         date,
         second: Math.floor(date.getTime() / 1000),
@@ -113,17 +117,18 @@ export async function renderStills(scenes: readonly Scene[], date = stillMoment(
         plates: loaded,
         still: true,
       }
-      pageTop += heights[i]
       scene.step?.(env)
       const rows = toRows(scene, env, drawTone(scene, env, tone))
       const { cols } = gridOf(env.w, env.h, cell)
-      const labels = labelsMarkup(scene.labels?.(env) ?? [], env.w, env.h, `${scene.id}-${narrow ? 'n' : 'w'}`)
+      const labels = labelsMarkup(scene.labels?.(env) ?? [], env.w, env.h, `${scene.id}-${only ? 'c' : narrow ? 'n' : 'w'}`)
       return { cols, rows: rows.length, w: env.w, h: env.h, text: preText(rows), labels, veil: drawVeil(scene, env, veil) ? opaqueVeil(veil, Boolean(scene.dark)) : null }
     })
   }
 
   const wide = layout(WIDE, false)
   const narrow = layout(NARROW, true)
+  // The wide circle sits right of its text, so centering the 1440px still crops its vessels here.
+  const [compact] = layout({ w: NARROW_BELOW, h: WIDE.h }, false, 'now')
   return scenes.map((scene, i) => ({
     id: scene.id,
     cell: cellOf(scene),
@@ -131,6 +136,7 @@ export async function renderStills(scenes: readonly Scene[], date = stillMoment(
     height: scene.height,
     wide: wide[i],
     narrow: narrow[i],
+    ...(scene.id === 'now' && { compact }),
   }))
 }
 

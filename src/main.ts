@@ -31,6 +31,8 @@ const stage = createStage({
 
 initMotion()
 initGloss(stage.setHighlight)
+document.documentElement.classList.add('js')
+document.dispatchEvent(new Event('rowsready'))
 sound.initSound()
 
 // The clock beside "Berlin": the bottom of the sheet is the present.

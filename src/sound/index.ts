@@ -100,7 +100,7 @@ export function initSound(): () => void {
     if (typeof document === 'undefined') return () => {}
     unbind?.()
     unbind = get().bind(document)
-    setBellPlayer((valid) => get().play('bell', { valid }))
+    setBellPlayer((valid, watch) => get().play('bell', { valid, watch }))
   } catch {
     /* the site is silent, not broken */
   }

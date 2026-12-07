@@ -23,10 +23,10 @@ export function parseSound(text: string): CircuitSound {
 /** the sounds a frame of the circuit plays: `wake` on the frame it wakes, nothing else, ever */
 export function createCircuitVoice(out: (name: 'wake') => boolean = (name) => play(name)) {
   let awake = false
-  return (_names: readonly string[], nowAwake = false): string[] => {
+  return (_names: readonly string[], nowAwake = false, silent = false): string[] => {
     const woke = nowAwake && !awake
     awake = nowAwake
-    if (!woke) return []
+    if (!woke || silent) return []
     out('wake')
     return ['wake']
   }
@@ -35,6 +35,6 @@ export function createCircuitVoice(out: (name: 'wake') => boolean = (name) => pl
 const voice = createCircuitVoice()
 
 /** play what one frame of the circuit may play (see the header); returns the names played */
-export function playCircuitSounds(names: readonly string[], awake = false): string[] {
-  return voice(names, awake)
+export function playCircuitSounds(names: readonly string[], awake = false, silent = false): string[] {
+  return voice(names, awake, silent)
 }

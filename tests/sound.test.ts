@@ -836,11 +836,19 @@ describe('with a fake AudioContext', () => {
     expect(created[0]!.sources.length).toBe(0)
   })
 
-  it.each(['mute', 'hidden tab', 'cathedral out of view'])('drops a pending bell after %s', async (reason) => {
+  it.each(['mute', 'hidden tab', 'cathedral leaves and returns'])('drops a pending bell after %s', async (reason) => {
     const { e, doc, created } = setup()
     let visible = true
+    let cancel: (() => void) | undefined
+    const stop = vi.fn()
     doc.fire('click', { target: plain })
-    expect(e.play('bell', { valid: () => visible })).toBe(false)
+    expect(e.play('bell', {
+      valid: () => visible,
+      watch: (onCancel) => {
+        cancel = onCancel
+        return stop
+      },
+    })).toBe(false)
     if (reason === 'mute') {
       e.setEnabled(false)
       e.setEnabled(true)
@@ -851,9 +859,36 @@ describe('with a fake AudioContext', () => {
       doc.fire('visibilitychange')
     } else {
       visible = false
+      cancel?.()
+      visible = true
     }
+    expect(stop).toHaveBeenCalledOnce()
     await flush()
     expect(created[0]!.sources.length).toBe(0)
+  })
+
+  it('stops watching when a pending strike plays or expires while loading', async () => {
+    vi.useFakeTimers()
+    try {
+      const { e, doc, created } = setup()
+      const stop = vi.fn()
+      doc.fire('pointerdown', { target: plain })
+      e.play('bell', { watch: () => stop })
+      doc.fire('click', { target: plain })
+      await flush()
+      expect(created[0]!.sources).toHaveLength(1)
+      expect(stop).toHaveBeenCalledOnce()
+
+      const stillLoading = setup()
+      stillLoading.fetchSpy.mockImplementation(() => new Promise(() => {}))
+      stillLoading.doc.fire('click', { target: plain })
+      stillLoading.e.play('bell', { watch: () => stop })
+      await vi.advanceTimersByTimeAsync(BELL_PENDING_MS)
+      expect(stop).toHaveBeenCalledTimes(2)
+      expect(stillLoading.created[0]!.sources).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('lets the ring sound at most once every 700 ms, however fast it is turned', async () => {

@@ -16,7 +16,7 @@
   <meta property="og:type" content="profile" />
   <meta property="og:site_name" content="Leo Naderi" />
   <meta property="og:title" content="Leo Naderi" />
-  <meta property="og:description" content="I build Sachbearbeiter.io, Artesiana, Agent2 and Trawl with language models. Berlin." />
+  <meta property="og:description" content="I build Sachbearbeiter.io, Artesiana, Agent2, Meditor24, and Trawl with language models. Berlin." />
   <meta property="og:url" content="https://www.leonaderi.com/" />
   <meta property="og:locale" content="en_US" />
   <meta property="og:image" content="https://www.leonaderi.com/og.png" />
@@ -31,7 +31,7 @@
   <meta name="twitter:site" content="@nichtleoo" />
   <meta name="twitter:creator" content="@nichtleoo" />
   <meta name="twitter:title" content="Leo Naderi" />
-  <meta name="twitter:description" content="I build Sachbearbeiter.io, Artesiana, Agent2 and Trawl with language models. Berlin." />
+  <meta name="twitter:description" content="I build Sachbearbeiter.io, Artesiana, Agent2, Meditor24, and Trawl with language models. Berlin." />
   <meta name="twitter:image" content="https://www.leonaderi.com/og.png" />
   <meta name="twitter:image:alt" content="Leo Naderi, co-founder of Artesiana and Sachbearbeiter.io. A great circle drawn in text characters." />
 
@@ -182,11 +182,97 @@
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
-  <script>document.documentElement.classList.add('js')</script>
+  <script>
+    (function () {
+      var root = document.documentElement
+      var timer = setTimeout(fallback, 4000)
+      function cleanup() {
+        clearTimeout(timer)
+        window.removeEventListener('error', failed, true)
+        document.removeEventListener('rowsready', cleanup)
+      }
+      function fallback() {
+        root.classList.remove('js')
+        cleanup()
+      }
+      function failed(event) {
+        if (event.target instanceof HTMLScriptElement && event.target.type === 'module') fallback()
+      }
+      window.addEventListener('error', failed, true)
+      document.addEventListener('rowsready', cleanup)
+      root.classList.add('js')
+    })()
+  </script>
   <a class="skip" href="#now-title">Skip to now</a>
 
   <!-- The reading order starts with the CV. CSS lays the sheet out from the bottom up. -->
   <main class="shell">
+    <section class="scene left sky" id="sky" aria-labelledby="sky-title">
+      <div class="text">
+        <h2 id="sky-title">So much to do.</h2>
+        <p>So many interests.</p>
+      </div>
+      <div class="fig" data-scene="sky" role="img" aria-label="The night sky, drawn in characters."><!-- scene:sky --></div>
+    </section>
+
+    <section class="scene way" aria-hidden="true">
+      <div class="fig" data-scene="way-mainz"><!-- scene:way-mainz --></div>
+    </section>
+
+    <section class="scene right" id="mainz" aria-labelledby="mainz-title">
+      <div class="text">
+        <h2 id="mainz-title">Mainz</h2>
+        <ul class="rows">
+          <li data-symbol="ipod"><span class="when">at 9</span><span>Jailbroke an iPod.</span><span class="more">Then whole days on Cydia, the jailbreak app store, writing tweaks.</span></li>
+          <li data-symbol="discord"><span class="when">at 13</span><span>Germany's largest anime server on Discord. Over a thousand members.</span><span class="more">Its own currency, run by bots I wrote in JavaScript. That is how I learned to program.</span></li>
+          <li data-symbol="wallet"><span class="when">2019</span><span><a href="https://github.com/duozokker/DiscordWallet">DiscordWallet</a>, a Bitcoin wallet bot, on servers with more than 20,000 members.</span><span class="more">Send and receive Bitcoin in a chat. Made for the crypto community I knew from Reddit.</span></li>
+          <li data-symbol="jufo"><span class="when">2020</span><span>Jugend forscht, second place, for a <a href="https://github.com/duozokker/blockchain-facharbeit">blockchain</a>.</span><span class="more">Jugend forscht is Germany's science competition for young people. A paper on Bitcoin.</span></li>
+        </ul>
+        <p class="plaque" data-gloss aria-hidden="true" hidden></p>
+      </div>
+      <div class="fig" data-scene="mainz" role="img" aria-label="Mainz Cathedral above the Rhine, drawn in characters."><!-- scene:mainz --></div>
+    </section>
+
+    <section class="scene way" aria-hidden="true">
+      <div class="fig" data-scene="way-darmstadt"><!-- scene:way-darmstadt --></div>
+    </section>
+
+    <section class="scene left" id="darmstadt" aria-labelledby="darmstadt-title">
+      <div class="text">
+        <h2 id="darmstadt-title">Darmstadt</h2>
+        <ul class="rows">
+          <li data-symbol="tuda"><span class="when">2021–2024</span><span>TU Darmstadt. B.Sc. Information Systems.</span><span class="more">One of the TU9, Germany's nine leading technical universities.</span></li>
+          <li data-symbol="tiktok"><span class="when">2022</span><span>TikTok. 15 million views a month, for months.</span><span class="more">60,000 followers in the first two months. Brands came unasked.</span></li>
+          <li data-symbol="tutor"><span class="when">2023</span><span>Tutor, algorithms and data structures.</span><span class="more">Known as one of the hard modules. Under Prof. Dr. Marc Fischlin.</span></li>
+          <li data-symbol="heraeus"><span class="when">2023–2024</span><span>Heraeus. Built an AI agent that runs in production there.</span><span class="more">One of Germany's hidden champions, a technology group built on precious metals.</span></li>
+          <li data-symbol="flashgen"><span class="when">2025</span><span><a href="https://github.com/duozokker/Thesis-FlashGen">FlashGen</a>, the thesis. 1.0, the top mark. More than a thousand users.</span><span class="more">Flashcards made by AI, open source. 82,000 views on Reddit.</span></li>
+        </ul>
+        <p class="plaque" data-gloss aria-hidden="true" hidden></p>
+      </div>
+      <div class="fig" data-scene="darmstadt" role="img" aria-label="The Lion Gate at Park Rosenhöhe in Darmstadt, drawn in characters."><!-- scene:darmstadt --></div>
+    </section>
+
+    <section class="scene way" aria-hidden="true">
+      <div class="fig" data-scene="way-berlin"><!-- scene:way-berlin --></div>
+    </section>
+
+    <section class="scene right" id="berlin" aria-labelledby="berlin-title">
+      <div class="text">
+        <h2 id="berlin-title">Berlin</h2>
+        <ul class="rows">
+          <li data-symbol="tuberlin"><span class="when">2025–</span><span>TU Berlin. M.Sc. Information Systems.</span><span class="more">The master's began with one semester at TU Darmstadt, in 2025.</span></li>
+          <li data-symbol="artesiana"><span class="when">2025</span><span>Artesiana founded.</span><span class="more">The contracts came first. The company was founded to deliver them.</span></li>
+          <li data-symbol="sachbearbeiter"><span class="when">2026</span><span>Sachbearbeiter.io founded.</span><span class="more">Each tax firm it serves runs on a server of its own, in Germany.</span></li>
+        </ul>
+        <p class="plaque" data-gloss aria-hidden="true" hidden></p>
+      </div>
+      <div class="fig" data-scene="berlin" role="img" aria-label="The Körnerpark arcade wall with nine openings, balustrades, an apartment building above and a bare tree, drawn in characters."><!-- scene:berlin --></div>
+    </section>
+
+    <section class="scene way" aria-hidden="true">
+      <div class="fig" data-scene="way-now"><!-- scene:way-now --></div>
+    </section>
+
     <section class="scene left now" id="now" aria-labelledby="now-title">
       <header class="text">
         <h1 id="now-title" tabindex="-1">Leo Naderi</h1>
@@ -216,72 +302,6 @@
         <p class="gloss" data-gloss aria-hidden="true" hidden></p>
       </header>
       <div class="fig" data-scene="now" role="img" aria-label="A great circle with nine nodes, a toothed ring and a gnomon, drawn in characters."><!-- scene:now --></div>
-    </section>
-
-    <section class="scene way" aria-hidden="true">
-      <div class="fig" data-scene="way-now"><!-- scene:way-now --></div>
-    </section>
-
-    <section class="scene right" id="berlin" aria-labelledby="berlin-title">
-      <div class="text">
-        <h2 id="berlin-title">Berlin</h2>
-        <ul class="rows">
-          <li data-symbol="tuberlin"><span class="when">2025–</span><span>TU Berlin. M.Sc. Information Systems.</span><span class="more">The master's began with one semester at TU Darmstadt, in 2025.</span></li>
-          <li data-symbol="artesiana"><span class="when">2025</span><span>Artesiana founded.</span><span class="more">The contracts came first. The company was founded to deliver them.</span></li>
-          <li data-symbol="sachbearbeiter"><span class="when">2026</span><span>Sachbearbeiter.io founded.</span><span class="more">Each tax firm it serves runs on a server of its own, in Germany.</span></li>
-        </ul>
-        <p class="plaque" data-gloss aria-hidden="true" hidden></p>
-      </div>
-      <div class="fig" data-scene="berlin" role="img" aria-label="The Körnerpark arcade wall with nine openings, balustrades, an apartment building above and a bare tree, drawn in characters."><!-- scene:berlin --></div>
-    </section>
-
-    <section class="scene way" aria-hidden="true">
-      <div class="fig" data-scene="way-berlin"><!-- scene:way-berlin --></div>
-    </section>
-
-    <section class="scene left" id="darmstadt" aria-labelledby="darmstadt-title">
-      <div class="text">
-        <h2 id="darmstadt-title">Darmstadt</h2>
-        <ul class="rows">
-          <li data-symbol="tuda"><span class="when">2021–2024</span><span>TU Darmstadt. B.Sc. Information Systems.</span><span class="more">One of the TU9, Germany's nine leading technical universities.</span></li>
-          <li data-symbol="tiktok"><span class="when">2022</span><span>TikTok. 15 million views a month, for months.</span><span class="more">60,000 followers in the first two months. Brands came unasked.</span></li>
-          <li data-symbol="tutor"><span class="when">2023</span><span>Tutor, algorithms and data structures.</span><span class="more">Known as one of the hard modules. Under Prof. Dr. Marc Fischlin.</span></li>
-          <li data-symbol="heraeus"><span class="when">2023–2024</span><span>Heraeus. Built an AI agent that runs in production there.</span><span class="more">One of Germany's hidden champions, a technology group built on precious metals.</span></li>
-          <li data-symbol="flashgen"><span class="when">2025</span><span><a href="https://github.com/duozokker/Thesis-FlashGen">FlashGen</a>, the thesis. 1.0, the top mark. More than a thousand users.</span><span class="more">Flashcards made by AI, open source. 82,000 views on Reddit.</span></li>
-        </ul>
-        <p class="plaque" data-gloss aria-hidden="true" hidden></p>
-      </div>
-      <div class="fig" data-scene="darmstadt" role="img" aria-label="The Lion Gate at Park Rosenhöhe in Darmstadt, drawn in characters."><!-- scene:darmstadt --></div>
-    </section>
-
-    <section class="scene way" aria-hidden="true">
-      <div class="fig" data-scene="way-darmstadt"><!-- scene:way-darmstadt --></div>
-    </section>
-
-    <section class="scene right" id="mainz" aria-labelledby="mainz-title">
-      <div class="text">
-        <h2 id="mainz-title">Mainz</h2>
-        <ul class="rows">
-          <li data-symbol="ipod"><span class="when">at 9</span><span>Jailbroke an iPod.</span><span class="more">Then whole days on Cydia, the jailbreak app store, writing tweaks.</span></li>
-          <li data-symbol="discord"><span class="when">at 13</span><span>Germany's largest anime server on Discord. Over a thousand members.</span><span class="more">Its own currency, run by bots I wrote in JavaScript. That is how I learned to program.</span></li>
-          <li data-symbol="wallet"><span class="when">2019</span><span><a href="https://github.com/duozokker/DiscordWallet">DiscordWallet</a>, a Bitcoin wallet bot, on servers with more than 20,000 members.</span><span class="more">Send and receive Bitcoin in a chat. Made for the crypto community I knew from Reddit.</span></li>
-          <li data-symbol="jufo"><span class="when">2020</span><span>Jugend forscht, second place, for a <a href="https://github.com/duozokker/blockchain-facharbeit">blockchain</a>.</span><span class="more">Jugend forscht is Germany's science competition for young people. A paper on Bitcoin.</span></li>
-        </ul>
-        <p class="plaque" data-gloss aria-hidden="true" hidden></p>
-      </div>
-      <div class="fig" data-scene="mainz" role="img" aria-label="Mainz Cathedral above the Rhine, drawn in characters."><!-- scene:mainz --></div>
-    </section>
-
-    <section class="scene way" aria-hidden="true">
-      <div class="fig" data-scene="way-mainz"><!-- scene:way-mainz --></div>
-    </section>
-
-    <section class="scene left sky" id="sky" aria-labelledby="sky-title">
-      <div class="text">
-        <h2 id="sky-title">So much to do.</h2>
-        <p>So many interests.</p>
-      </div>
-      <div class="fig" data-scene="sky" role="img" aria-label="The night sky, drawn in characters."><!-- scene:sky --></div>
     </section>
   </main>
 

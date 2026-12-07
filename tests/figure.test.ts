@@ -859,7 +859,7 @@ describe('the cathedral bell', () => {
     expect(scene.input?.({ type: 'down', ...inside }, env)).toBe(false)
     expect(scene.input?.({ type: 'move', ...inside }, env)).toBe(false)
     expect(scene.input?.({ type: 'up', ...inside }, env)).toBe(true)
-    expect(play).toHaveBeenCalledExactlyOnceWith(expect.any(Function))
+    expect(play).toHaveBeenCalledExactlyOnceWith(expect.any(Function), expect.any(Function))
   })
 
   it('ignores a release while text is selected', () => {

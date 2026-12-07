@@ -8,7 +8,7 @@
  * selection, links and scrolling.
  */
 import type { Env, PointerInput } from '../ascii/types.ts'
-import { MOUSE_SLOP, TOUCH_HOLD_MS, vesselReach } from './gesture.ts'
+import { hitVessel, MOUSE_SLOP, TOUCH_HOLD_MS } from './gesture.ts'
 import { drawCircuit, veilCircuit, type CircuitNode, type Pt, type ThreadView, type View } from './draw.ts'
 import {
   advance,
@@ -67,7 +67,7 @@ export type CircuitOptions = {
 
 export type CircuitLayer = {
   /** Pointer input in scene coordinates. True when the circuit takes the gesture. */
-  input(event: CircuitPointer, env: Env, nodes: readonly CircuitNode[]): boolean
+  input(event: CircuitPointer, env: Env, nodes: readonly CircuitNode[], replay?: boolean): boolean
   /**
    * Advances the circuit (call every frame before draw). Returns sounds: plain names, and `piano:<semitones>` for
    * notes. Play them with `playCircuitSounds` from ./sound.ts.
@@ -296,21 +296,6 @@ export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
     return before - pending.length + cutVessel(model, v)
   }
 
-  function hit(nodes: readonly CircuitNode[], x: number, y: number, touch: boolean): Vessel | null {
-    let best: Vessel | null = null
-    let bestD = Infinity
-    for (let v = 0; v < Math.min(10, nodes.length); v++) {
-      const n = nodes[v]
-      const d = Math.hypot(x - n.x, y - n.y)
-      const reach = vesselReach(n.r, touch)
-      if (d <= reach && d < bestD) {
-        best = v as Vessel
-        bestD = d
-      }
-    }
-    return best
-  }
-
   function snapOf(nodes: readonly CircuitNode[], g: Gesture): Vessel | null {
     const radius = g.touch ? SNAP.touch : SNAP.mouse
     let best: Vessel | null = null
@@ -359,14 +344,14 @@ export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
     save()
   }
 
-  function input(e: CircuitPointer, env: Env, nodes: readonly CircuitNode[]): boolean {
+  function input(e: CircuitPointer, env: Env, nodes: readonly CircuitNode[], replay: boolean): boolean {
     load()
     still = env.still
     if (nodes.length < 10) return false
     const t = options.now?.() ?? e.time ?? env.t * 1000
     if (e.type === 'down') {
       const touch = isTouch(e, t)
-      const v = hit(nodes, e.x, e.y, touch)
+      const v = hitVessel(nodes, e.x, e.y, touch)
       gesture = null
       foreign = v === null
       if (v === null) return false
@@ -393,11 +378,11 @@ export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
             }
             return false
           }
-          vibrate()
+          if (!replay) vibrate()
         } else if (moved <= MOUSE_SLOP) return false
         g.claimed = true
         fall = null
-        clearSelection()
+        if (!replay) clearSelection()
         queue.push(tickSound())
       }
       g.tip = { x: e.x, y: e.y }
@@ -534,7 +519,12 @@ export function createCircuit(options: CircuitOptions = {}): CircuitLayer {
   }
 
   return {
-    input,
+    input(event, env, nodes, replay = false) {
+      const queued = queue.length
+      const taken = input(event, env, nodes, replay)
+      if (replay) queue.length = queued
+      return taken
+    },
     step,
     draw(g, env, nodes) {
       load()

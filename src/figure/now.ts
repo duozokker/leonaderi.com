@@ -6,7 +6,7 @@
  */
 
 import type { CircuitLayer, CircuitNode } from '../circuit/layer.ts'
-import { MOUSE_SLOP, TOUCH_HOLD_MS, vesselReach } from '../circuit/gesture.ts'
+import { hitVessel, MOUSE_SLOP, TOUCH_HOLD_MS } from '../circuit/gesture.ts'
 import type { Env, Label, PointerInput, Scene } from '../ascii/types.ts'
 import { type G, PAPER, TAU, clamp, disc, ink, line, mod, ring } from './ink.ts'
 import { PRODUCT_STAMPS, createSurface, drawStamp, stampSquare } from './stamps.ts'
@@ -353,13 +353,37 @@ export function circleInput(event: PointerInput, env: Env, c: Circle, quiet: Rec
 /* The hidden circuit: wires between the vessels, drawn and kept by src/circuit. It lives in the great circle. */
 
 /** What plays the circuit's sounds: `playCircuitSounds` of src/circuit/sound.ts, never the stage's `play`. */
-type CircuitVoice = (names: readonly string[], awake: boolean) => unknown
+type CircuitVoice = (names: readonly string[], awake: boolean, silent?: boolean) => unknown
 type CircuitInput = { event: PointerInput; env: Env }
 
 let layer: CircuitLayer | null = null
 let voice: CircuitVoice | null = null
 let startCircuit: (() => void) | undefined
-let waiting: CircuitInput[] = []
+
+/** One pending gesture takes at most five snapshots, regardless of how often the pointer moves. */
+type BufferedGesture = {
+  down: CircuitInput
+  claim?: CircuitInput
+  farthest?: CircuitInput
+  source: CircuitNode
+  reach: number
+  latest?: CircuitInput
+  end?: CircuitInput
+  expires: number
+  timer: ReturnType<typeof setTimeout>
+}
+
+const CIRCUIT_WAIT_MS = 8000
+let waiting: BufferedGesture | undefined
+
+function takeWaiting(): BufferedGesture | undefined {
+  const gesture = waiting
+  waiting = undefined
+  if (!gesture) return
+  clearTimeout(gesture.timer)
+  if (performance.now() < gesture.expires) return gesture
+}
+
 /** The circuit's ticks the ring has already followed, and the moment the circuit was last touched. */
 const follow = { ticks: 0, stirred: -Infinity, pressed: false }
 
@@ -377,14 +401,21 @@ function mountCircuit(box: HTMLElement, redraw: () => void): void {
     attempts++
     if (attempts > 1) url.searchParams.set('retry', String(attempts))
     void import(/* @vite-ignore */ url.href).then((m: typeof import('../circuit/index.ts')) => {
-      const inputs = waiting
-      waiting = []
-      useCircuit(m.createCircuit(), m.playCircuitSounds)
-      for (const { event, env } of inputs) inputCircuit(event, env)
+      const gesture = takeWaiting()
+      const circuit = m.createCircuit()
+      useCircuit(circuit, m.playCircuitSounds)
+      if (gesture) {
+        const { down, claim, farthest, latest, end } = gesture
+        // The farthest move preserves leaving the source vessel before a return to it.
+        for (const sample of new Set([down, claim, farthest, latest, end])) {
+          if (sample) inputCircuit(sample.event, sample.env, true)
+        }
+        m.playCircuitSounds([], circuit.awake, true)
+      }
       redraw()
     }).catch((error: unknown) => {
       loading = false
-      waiting = []
+      takeWaiting()
       if (attempts === 1) console.warn('Could not load the great circle circuit.', error)
     })
   }
@@ -418,16 +449,17 @@ function circuitNodes(env: Env): CircuitNode[] {
   return nowNodes(env).map((node) => ({ ...node, symbol: node.symbol ?? '' }))
 }
 
-function overVessel(event: PointerInput, nodes: readonly CircuitNode[]): boolean {
-  return nodes.some((n) => Math.hypot(event.x - n.x, event.y - n.y) <= vesselReach(n.r, event.pointerType !== 'mouse'))
+function vesselAtPress(event: PointerInput, nodes: readonly CircuitNode[]): CircuitNode | undefined {
+  const vessel = hitVessel(nodes, event.x, event.y, event.pointerType !== 'mouse')
+  return vessel === null ? undefined : nodes[vessel]
 }
 
-function inputCircuit(event: PointerInput, env: Env): boolean {
+function inputCircuit(event: PointerInput, env: Env, replay = false): boolean {
   if (!layer) return false
   const nodes = circuitNodes(env)
-  if (event.type === 'down') follow.pressed = overVessel(event, nodes)
+  if (event.type === 'down') follow.pressed = Boolean(vesselAtPress(event, nodes))
   if (follow.pressed) follow.stirred = env.t
-  const taken = layer.input(event, env, nodes)
+  const taken = layer.input(event, env, nodes, replay)
   if (event.type === 'up' || event.type === 'cancel') {
     const pressed = follow.pressed
     follow.pressed = false
@@ -436,20 +468,43 @@ function inputCircuit(event: PointerInput, env: Env): boolean {
   return taken
 }
 
-/** Preserve one gesture, including its original timestamps, until the same circuit input can replay it. */
+/** Save the samples that determine the gesture, with their original environments and timestamps. */
 function bufferCircuitInput(event: PointerInput, env: Env): boolean {
-  const first = waiting[0]
-  const last = waiting.at(-1)?.event.type
-  if (!first || last === 'up' || last === 'cancel') return false
-  const { event: down } = first
-  waiting.push({ event, env })
-  if (event.type !== 'move') return false
-  const moved = Math.hypot(event.x - down.x, event.y - down.y) > MOUSE_SLOP
-  if (event.pointerType === 'mouse') return moved
-  const elapsed = (event.time ?? env.t * 1000) - (down.time ?? first.env.t * 1000)
-  if (elapsed >= TOUCH_HOLD_MS) return true
-  if (moved) waiting = []
-  return false
+  const gesture = waiting
+  if (!gesture || gesture.end) return false
+  if (performance.now() >= gesture.expires) {
+    takeWaiting()
+    return false
+  }
+  if (event.type !== 'move') {
+    gesture.end = { event, env }
+    return false
+  }
+
+  const { down } = gesture
+  const distance = Math.hypot(event.x - down.event.x, event.y - down.event.y)
+  const moved = distance > MOUSE_SLOP
+  const sample = { event, env }
+  if (!gesture.claim) {
+    if (event.pointerType === 'mouse') {
+      if (!moved) return false
+    } else {
+      const elapsed = (event.time ?? env.t * 1000) - (down.event.time ?? down.env.t * 1000)
+      if (elapsed < TOUCH_HOLD_MS) {
+        if (moved) takeWaiting()
+        return false
+      }
+    }
+    gesture.claim = sample
+  }
+
+  gesture.latest = sample
+  const reach = Math.hypot(event.x - gesture.source.x, event.y - gesture.source.y)
+  if (reach > gesture.reach) {
+    gesture.reach = reach
+    gesture.farthest = sample
+  }
+  return true
 }
 
 /**
@@ -518,8 +573,16 @@ export const now: Scene & { fps: number } = {
         if (follow.pressed) return false
       } else if (startCircuit) {
         startCircuit()
-        if (overVessel(event, circuitNodes(env))) {
-          waiting = [{ event, env }]
+        const source = vesselAtPress(event, circuitNodes(env))
+        if (source) {
+          takeWaiting()
+          waiting = {
+            down: { event, env },
+            source,
+            reach: 0,
+            expires: performance.now() + CIRCUIT_WAIT_MS,
+            timer: setTimeout(takeWaiting, CIRCUIT_WAIT_MS),
+          }
           return false
         }
       }

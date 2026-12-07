@@ -56,7 +56,7 @@ EXPERIENCE
             Websites for clients, with hosting, DNS and operations.
 
 2023-2024   Heraeus, intern, Hanau
-            An AI application, built in an agile team.
+            An AI agent that runs in production, built in an agile team.
 
 2023-2024   Ahlberg Engineering, working student, Berlin
             Automated engineering workflows, simulations in Scilab.
@@ -91,8 +91,9 @@ EARLIER
 
 At 9    Jailbroke an iPod. Then whole days on Cydia, the jailbreak
         app store, writing tweaks.
-At 13   A Discord server with a thousand members, when Discord was
-        new. I learned to program writing bots for it. A Patreon.
+At 13   Germany's largest anime server on Discord, with a thousand
+        members, when Discord was new. Its own currency. I learned
+        to program writing bots for it. A Patreon.
 2019    DiscordWallet, a Bitcoin wallet bot, on Discord servers
         with more than 20,000 members.
         https://github.com/duozokker/DiscordWallet

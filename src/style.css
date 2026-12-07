@@ -131,11 +131,6 @@ button:focus-visible {
   top: var(--edge);
 }
 
-.shell {
-  display: flex;
-  flex-direction: column-reverse;
-}
-
 .scene {
   position: relative;
 }
@@ -447,8 +442,19 @@ button:focus-visible {
   pointer-events: none;
 }
 
-.still.narrow {
+.still.narrow,
+.still.compact {
   display: none;
+}
+
+@media (700px <= width < 1024px) {
+  .now .still.wide {
+    display: none;
+  }
+
+  .now .still.compact {
+    display: block;
+  }
 }
 
 /* Under the sheet */

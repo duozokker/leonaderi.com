@@ -63,6 +63,8 @@ export interface PlayOptions {
   channel?: string
   /** Whether the request still makes sense when playback can start. */
   valid?: () => boolean
+  /** Watch a pending request for cancellation. Return the function that stops watching. */
+  watch?: (cancel: () => void) => () => void
 }
 
 export interface Engine {
@@ -123,7 +125,7 @@ export function createGate() {
 /* ------------------------------------------------------------------ the engine */
 
 type AnyWindow = Window & typeof globalThis & { webkitAudioContext?: typeof AudioContext }
-type Pending = { name: string; opts: PlayOptions; at: number }
+type Pending = { name: string; opts: PlayOptions; at: number; dispose?: () => void }
 
 export function createEngine(o: EngineOptions): Engine {
   const w = ('window' in o ? o.window : typeof window !== 'undefined' ? window : undefined) as AnyWindow | undefined
@@ -187,17 +189,39 @@ export function createEngine(o: EngineOptions): Engine {
     return !!ctx && ctx.state === 'running' && (!!def.tone || (!!def.sprite && buffers.has(def.sprite)))
   }
 
+  function clearPending(): void {
+    const p = pending
+    pending = undefined
+    p?.dispose?.()
+  }
+
+  function remember(name: string, opts: PlayOptions, ms: number): void {
+    clearPending()
+    const p: Pending = { name, opts, at: now() }
+    pending = p
+    const cancel = (): void => {
+      if (pending === p) clearPending()
+    }
+    const timer = setTimeout(cancel, ms)
+    const stop = opts.watch?.(cancel)
+    p.dispose = () => {
+      clearTimeout(timer)
+      stop?.()
+    }
+    if (pending !== p) p.dispose()
+  }
+
   /** play what was asked for before it could be, if it is still fresh */
   function flush(): void {
     const p = pending
     if (!p) return
     const def = o.sounds[p.name]
     if (!def || now() - p.at >= (def.pendingMs ?? PENDING_MS) || p.opts.valid?.() === false) {
-      pending = undefined
+      clearPending()
       return
     }
     if (!ready(def)) return
-    pending = undefined
+    clearPending()
     start(p.name, { ...p.opts, when: undefined })
   }
 
@@ -285,7 +309,7 @@ export function createEngine(o: EngineOptions): Engine {
         if (!scheduled && (c || now() - lastPress < PRESS_MS)) {
           const waiting = pending && o.sounds[pending.name]?.pendingMs
           if (!waiting || !pending || now() - pending.at >= waiting || pending.opts.valid?.() === false) {
-            pending = { name, opts, at: now() }
+            remember(name, opts, def.pendingMs ?? PENDING_MS)
           }
           if (c && def.sprite) load(def.sprite)
         }
@@ -357,7 +381,7 @@ export function createEngine(o: EngineOptions): Engine {
   function setEnabled(on: boolean): void {
     enabled = on
     writePref(store, key, on)
-    if (!on) pending = undefined
+    if (!on) clearPending()
     follow()
     reflect()
   }
@@ -381,7 +405,7 @@ export function createEngine(o: EngineOptions): Engine {
   // not create the audio context or fetch a sprite. A control activated from the keyboard arrives as a click too.
   // The listener stays: a later click also resumes a context the system has suspended.
   const onVisible = (): void => {
-    if (doc?.hidden) pending = undefined
+    if (doc?.hidden) clearPending()
     follow()
   }
 
@@ -435,7 +459,7 @@ export function createEngine(o: EngineOptions): Engine {
       }
       roots.forEach((r) => r.removeEventListener('click', onClick, true))
       roots.clear()
-      pending = undefined
+      clearPending()
       ctx?.close().catch(noop)
       ctx = undefined
       bus = undefined

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/ascii/types.ts'
 import { ageAt, wireLook } from '../src/circuit/draw.ts'
 import { createCircuit as createLayer, type CircuitNode, type Persist } from '../src/circuit/layer.ts'
@@ -431,6 +431,22 @@ describe('the layer', () => {
     expect(layer.input({ type: 'move', x: b.x, y: b.y, pointerType: 'touch', time: 500 }, env, NODES)).toBe(true)
     expect(layer.input({ type: 'up', x: b.x, y: b.y, pointerType: 'touch', time: 510 }, env, NODES)).toBe(true)
     expect(layer.sigil).toBe('12')
+  })
+
+  it('replays a held touch silently and keeps its wire', () => {
+    const vibrate = vi.fn()
+    const clearSelection = vi.fn()
+    const layer = createLayer({ persist: null, vibrate, clearSelection })
+    const env = envAt(3, { still: true })
+    const a = NODES[1]
+    const b = NODES[2]
+    layer.input({ type: 'down', ...a, pointerType: 'touch', time: 100 }, env, NODES, true)
+    layer.input({ type: 'move', ...b, pointerType: 'touch', time: 500 }, env, NODES, true)
+    layer.input({ type: 'up', ...b, pointerType: 'touch', time: 510 }, env, NODES, true)
+    expect(layer.sigil).toBe('12')
+    expect(layer.step(env, NODES)).toEqual([])
+    expect(vibrate).not.toHaveBeenCalled()
+    expect(clearSelection).not.toHaveBeenCalled()
   })
 
   it('without a pointer type, a press with no hover before it is treated as touch', () => {

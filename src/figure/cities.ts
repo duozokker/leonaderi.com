@@ -283,10 +283,11 @@ const bell = { press: null as { x: number; y: number } | null, rang: -Infinity }
 /** It rings at most once in this many milliseconds. */
 const BELL_REST = 4000
 const CLICK_SLOP = 6
-let strikeBell: ((visible: () => boolean) => void) | undefined
+type BellPlayer = (visible: () => boolean, watch: (cancel: () => void) => () => void) => void
+let strikeBell: BellPlayer | undefined
 
 /** The browser sound setup connects the bell at pointer release, before the next stage frame. */
-export function setBellPlayer(play?: (visible: () => boolean) => void): void {
+export function setBellPlayer(play?: BellPlayer): void {
   strikeBell = play
 }
 
@@ -355,7 +356,18 @@ export const mainz: Scene & { fps: number } = {
     const time = event.time ?? env.second * 1000
     if (time - bell.rang < BELL_REST) return false
     bell.rang = time
-    strikeBell?.(() => cathedralVisible(env))
+    const visible = (): boolean => cathedralVisible(env)
+    strikeBell?.(visible, (cancel) => {
+      const check = (): void => {
+        if (!visible()) cancel()
+      }
+      window.addEventListener('scroll', check, { passive: true })
+      window.addEventListener('resize', check)
+      return () => {
+        window.removeEventListener('scroll', check)
+        window.removeEventListener('resize', check)
+      }
+    })
     return true
   },
   step(env) {

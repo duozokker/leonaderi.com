@@ -56,7 +56,7 @@ export function pieces(text: string): Piece[] {
   return spans.map(({ row, count, col }) => ({ row, col, lines: rows.slice(row, row + count).map((line) => line.slice(col)) }))
 }
 
-function still(s: Still, cell: number, layout: 'wide' | 'narrow', dark: boolean): string {
+function still(s: Still, cell: number, layout: 'wide' | 'narrow' | 'compact', dark: boolean): string {
   const scale = cell / 6
   // drawn for one window size: a wider or narrower box shows its middle
   const left = `left:calc(50% - ${s.w / 2}px)`
@@ -79,7 +79,8 @@ export function sceneMarkup(stills: readonly SceneStill[]): { boxes: Map<string,
   let wide = ''
   let narrow = ''
   for (const s of stills) {
-    boxes.set(s.id, still(s.wide, s.cell, 'wide', s.dark) + still(s.narrow, s.cell, 'narrow', s.dark))
+    const compact = s.compact ? still(s.compact, s.cell, 'compact', s.dark) : ''
+    boxes.set(s.id, still(s.wide, s.cell, 'wide', s.dark) + still(s.narrow, s.cell, 'narrow', s.dark) + compact)
     wide += `[data-scene="${s.id}"]{--h:${s.height.wide};--cell:${s.cell}}`
     narrow += `[data-scene="${s.id}"]{--h:${s.height.narrow}}`
   }

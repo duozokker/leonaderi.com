@@ -28,6 +28,7 @@ html body .more,
 html body .plaque,
 html body .fig,
 html body .scene.sky,
+html body .scene.way,
 html body .under,
 html body [data-clock] {
   display: none;
@@ -35,7 +36,8 @@ html body [data-clock] {
 
 /* now first, then back through the cities */
 html body .shell {
-  display: block;
+  display: flex;
+  flex-direction: column-reverse;
   max-width: none;
 }
 
@@ -43,7 +45,7 @@ html body .scene {
   break-inside: avoid;
 }
 
-html body .scene + .scene {
+html body .scene:not(.now, .way) {
   margin-top: 1.4em;
 }
 

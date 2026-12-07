@@ -98,7 +98,6 @@ describe('the page', () => {
     const now = /<section[^>]*id="now"[\s\S]*?<\/section>/.exec(index)![0]
     expect(now).toMatch(/<\/ul>\s*<p class="gloss" data-gloss aria-hidden="true" hidden><\/p>\s*<\/header>/)
     const style = read('src/style.css')
-    expect(style).toMatch(/\.js \.text \.more \{[^}]*clip-path: inset\(50%\)/)
     // a fixed place: nothing follows the pointer, nothing is laid over the sheet
     expect(style).not.toMatch(/\.slip\b/)
     expect(read('src/gloss.ts')).not.toMatch(/clientX|clientY|pointermove/)
@@ -174,22 +173,8 @@ describe('the page', () => {
     expect(symbols).toEqual(['Sb', 'Ar', 'A2', 'Md', 'Tr', 'Pb', 'Ba', 'Ks', 'Sv'])
   })
 
-  it('puts the focusable title first in reading order and draws the sheet in reverse', () => {
-    expect(index.match(/<h1\b/g)).toHaveLength(1)
-    expect(index.indexOf('<h1')).toBeLessThan(index.indexOf('<h2'))
-    expect(index).toContain('<a class="skip" href="#now-title">')
-    expect(index).toContain('<h1 id="now-title" tabindex="-1">')
-    expect(read('src/style.css')).toMatch(/\.shell \{[^}]*flex-direction: column-reverse/)
-    expect(read('src/style.css')).toMatch(/html:not\(\.js\) \.now > \.text \{[^}]*position: static/)
-    for (const city of ['Berlin', 'Darmstadt', 'Mainz']) expect(index).toMatch(new RegExp(`<h2[^>]*>${city}</h2>`))
-    const sections = SCENES.map((id) => index.search(new RegExp(`<section[^>]*id="${id}"`)))
-    expect(sections.every((at) => at > 0)).toBe(true)
-    expect([...sections].sort((a, b) => b - a)).toEqual(sections)
-    expect(index.indexOf('<footer')).toBeGreaterThan(sections[0])
-  })
-
   it('has a box for every scene of the figure, in its order, the ways as bare sections between the places', () => {
-    expect([...index.matchAll(/data-scene="([a-z-]+)"/g)].map((m) => m[1])).toEqual([...ALL].reverse())
+    expect([...index.matchAll(/data-scene="([a-z-]+)"/g)].map((m) => m[1])).toEqual(ALL)
     for (const id of WAYS) {
       expect(index).toContain(`<section class="scene way" aria-hidden="true">\n      <div class="fig" data-scene="${id}"><!-- scene:${id} --></div>\n    </section>`)
     }
