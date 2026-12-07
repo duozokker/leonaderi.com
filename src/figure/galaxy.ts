@@ -101,6 +101,13 @@ export type Shape = {
   fade: readonly [number, number]
   /** Areas kept dark, in cells. */
   quiet?: readonly CellRect[]
+  /**
+   * The words stand in level rows instead of on rings, and each is lit or dark as a whole: for a field too
+   * narrow for the rings to lie flat in, where they would cross every row at a slant. The light is the same.
+   */
+  level?: boolean
+  /** The core's and the disc's brightness, as shares of the look's: whole words need less light to fill a field. */
+  light?: readonly [core: number, disc: number]
 }
 
 export type Field = {
@@ -125,6 +132,8 @@ export type Field = {
   starInk: Uint8Array
   /** Cells of the background stars outside the galaxy, for twinkling. */
   loose: number[]
+  /** In a level field, per character on the rings: the characters of its word before it and after it. */
+  word: { before: Uint8Array; after: Uint8Array } | null
 }
 
 /** The look of the galaxy. */
@@ -178,15 +187,20 @@ export function makeField(shape: Shape): Field {
     Math.hypot(cols * cw - cx, (rows * ch - cy) / q),
   )
   const reach = Math.min(corner, scale * 5.5)
-  const count = Math.max(1, Math.ceil(reach / gap))
+  const level = shape.level === true
+  const [coreLight, discLight] = shape.light ?? [1, 1]
+  // In a level field a ring is the row that far above the core and the row that far below it.
+  const coreRow = Math.floor(cy / ch)
+  const count = level ? Math.max(coreRow, rows - 1 - coreRow) + 1 : Math.max(1, Math.ceil(reach / gap))
   const halves: number[] = []
   const speed = new Float32Array(count)
   for (let k = 0; k < count; k++) {
     const radius = (k + 0.5) * gap
-    halves.push(Math.max(4, Math.round((Math.PI * radius) / cw)))
+    halves.push(level ? cols * 3 + 7 * (k % 5) : Math.max(4, Math.round((Math.PI * radius) / cw)))
     speed[k] = slideSpeed(radius / scale)
   }
   const rings = makeRings(halves)
+  const word = level ? wordsOf(rings) : null
   const ring = new Int16Array(n).fill(-1)
   const arc = new Float32Array(n)
   const low = new Uint8Array(n)
@@ -214,16 +228,16 @@ export function makeField(shape: Shape): Field {
         const oy = Math.max(z.row - row, 0, row - (z.row + z.rows - 1))
         calm = Math.min(calm, smooth(0, 4, Math.hypot(ox * 0.6, oy * 1.2)))
       }
-      const k = Math.floor(r / gap)
+      const k = level ? Math.abs(row - coreRow) : Math.floor(r / gap)
       if (k < count) {
         const theta = Math.atan2(dy / q, dx)
         const radius = (k + 0.5) * gap
         ring[i] = k
-        low[i] = dy >= 0 ? 1 : 0
-        arc[i] = ((dy >= 0 ? -theta : theta) * radius) / cw
+        low[i] = level ? (row >= coreRow ? 1 : 0) : dy >= 0 ? 1 : 0
+        arc[i] = level ? col : ((dy >= 0 ? -theta : theta) * radius) / cw
         const x = r / scale
-        core[i] = LOOK.core * Math.exp(-((x / LOOK.coreRadius) ** 2)) * fade * calm
-        disc[i] = LOOK.disc * Math.exp(-x / LOOK.discFall) * smooth(0.1, 0.7, x) * fade * calm
+        core[i] = coreLight * LOOK.core * Math.exp(-((x / LOOK.coreRadius) ** 2)) * fade * calm
+        disc[i] = discLight * LOOK.disc * Math.exp(-x / LOOK.discFall) * smooth(0.1, 0.7, x) * fade * calm
         phase[i] = LOOK.arms * theta + Math.log(Math.max(r, 1) / scale) / pitch
       }
       // Background stars: sparse, steady, fewer towards the lower edge; stable relative to the centre.
@@ -237,7 +251,30 @@ export function makeField(shape: Shape): Field {
       }
     }
   }
-  return { shape, rings, ring, arc, low, core, disc, phase, speed, shift: new Float32Array(count), star, starInk, loose }
+  return { shape, rings, ring, arc, low, core, disc, phase, speed, shift: new Float32Array(count), star, starInk, loose, word }
+}
+
+/** Per character of the rings: how many characters of its word stand before it and after it (0 for spaces between words). */
+function wordsOf(rings: Rings): { before: Uint8Array; after: Uint8Array } {
+  const before = new Uint8Array(rings.chars.length)
+  const after = new Uint8Array(rings.chars.length)
+  for (let k = 0; k < rings.count; k++) {
+    for (let side = 0; side < 2; side++) {
+      const base = rings.start[k] + side * rings.half[k]
+      const end = base + rings.half[k]
+      for (let at = base; at < end; at++) {
+        if (!rings.first[at]) continue
+        // up to the next word's first letter, less the spaces between the two; a phrase keeps its own spaces
+        let last = at
+        for (let i = at + 1; i < end && !rings.first[i]; i++) if (rings.need[i] < 2) last = i
+        for (let i = at; i <= last; i++) {
+          before[i] = i - at
+          after[i] = last - i
+        }
+      }
+    }
+  }
+  return { before, after }
 }
 
 /**
@@ -255,6 +292,7 @@ export function renderField(field: Field, t: number, codes: Uint8Array, inks: Ui
     for (let col = 0, i = row * cols; col < cols; col++, i++) {
       let code = SPACE
       let ink = 0
+      let taken = false
       const k = field.ring[i]
       if (k >= 0) {
         const h = half[k]
@@ -264,26 +302,51 @@ export function renderField(field: Field, t: number, codes: Uint8Array, inks: Ui
         // Repeats of a letter along a slanted crossing are drawn a step dimmer: streaks behind spaced letters.
         const again = at === before
         before = at
-        if (c !== SPACE) {
-          const light = field.core[i] + field.disc[i] * armLight(field.phase[i] - turn)
-          const n = need[at]
+        // In a level field a word is whole or absent: it takes its light where its middle stands, and it is
+        // not shown while any of it is outside the field. A space inside a phrase belongs to the phrase.
+        let j = i
+        let whole = true
+        let n = need[at]
+        if (field.word && (c !== SPACE || (field.word.before[at] > 0 && field.word.after[at] > 0))) {
+          const from = col - field.word.before[at]
+          const to = col + field.word.after[at]
+          whole = from >= 0 && to < cols
+          j = row * cols + ((from + to) >> 1)
+          n = need[at - field.word.before[at]]
+        }
+        const light = whole && n < 2 ? field.core[j] + field.disc[j] * armLight(field.phase[j] - turn) : 0
+        if (c === SPACE) {
+          // no star in the gap of a phrase that is showing
+          taken = n < 2 && light > n
+        } else {
           if (light > n) {
             code = c
             ink = light - n > 0.55 ? 3 : light - n > 0.18 ? 2 : 1
             if (again) ink = ink > 1 ? ink - 1 : 0
-          } else if (first[at] && !again && light > n * 0.4) {
+          } else if (!field.word && first[at] && !again && light > n * 0.4) {
             code = 46
             ink = 1
           }
           if (!ink) code = SPACE
         }
       }
-      if (code === SPACE && field.star[i]) {
+      if (code === SPACE && !taken && field.star[i]) {
         code = field.star[i]
         ink = field.starInk[i]
       }
       codes[i] = code
       inks[i] = ink
+    }
+    // Among whole words a star that touches one reads as its full stop: it is left out.
+    if (field.word) {
+      for (let col = 0, i = row * cols; col < cols; col++, i++) {
+        if (!field.star[i] || codes[i] !== field.star[i]) continue
+        const lettered = (j: number): boolean => inks[j] > 0 && !(field.star[j] && codes[j] === field.star[j])
+        if ((col > 0 && lettered(i - 1)) || (col + 1 < cols && lettered(i + 1))) {
+          codes[i] = SPACE
+          inks[i] = 0
+        }
+      }
     }
   }
 }

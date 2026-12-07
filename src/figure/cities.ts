@@ -6,7 +6,22 @@
 import type { Env, Label, Scene } from '../ascii/types.ts'
 import { NARROW_BELOW } from '../ascii/render.ts'
 import { type G, PAPER, clamp, ink } from './ink.ts'
-import { type Arm, ARMS, type CityId, HEIGHT, type Rect, type Sheet, clearZone, drawArms, drawSeal, drawTrunk, sheet } from './sheet.ts'
+import {
+  type Arm,
+  ARMS,
+  type CityId,
+  HEIGHT,
+  type Rect,
+  STRIP,
+  STRIP_PICTURE,
+  type Sheet,
+  clearZone,
+  drawArms,
+  drawSeal,
+  drawTrunk,
+  sheet,
+  pictureTop,
+} from './sheet.ts'
 import { LIFE_STAMPS, createSurface, drawStamp } from './stamps.ts'
 
 /**
@@ -160,6 +175,66 @@ function drawTablet(g: G, env: Env, s: Sheet, id: CityId): void {
   for (const r of [2, rows - 3]) for (const c of [4, cols - 6]) cells(c, r, 2, 1, FINE.across)
   g.restore()
 }
+
+/**
+ * On a phone the tablet is the city's whole inscription: its rows are written on it. It is a fine rule above and
+ * one below, with a mark at each corner, and paper between: lighter than the seal and the picture. The trunk
+ * ends on it and goes on under the picture.
+ */
+function drawInscription(g: G, env: Env, s: Sheet): void {
+  const p = s.tablet
+  if (!p) return
+  const cw = env.cell
+  const ch = env.cell * 2
+  const x = Math.round(p.x / cw) * cw
+  const y = Math.round(p.y / ch) * ch
+  const cols = Math.round(p.w / cw)
+  const rows = Math.round(p.h / ch)
+  const cells = (c: number, r: number, across: number, down: number, tone: number): void => {
+    g.fillStyle = tone > 0 ? ink(tone) : PAPER
+    g.fillRect(x + c * cw, y + r * ch, across * cw, down * ch)
+  }
+  cells(0, 0, cols, rows, 0)
+  for (const r of [0, rows - 1]) {
+    cells(3, r, cols - 6, 1, FINE.across)
+    // the corners: a stronger mark, and a short fine stroke along the side
+    for (const c of [0, cols - 3]) cells(c, r, 3, 1, CORNER.mark)
+  }
+  for (const c of [0, cols - 1]) {
+    cells(c, 1, 1, CORNER.side, FINE.down)
+    cells(c, rows - 1 - CORNER.side, 1, CORNER.side, FINE.down)
+  }
+}
+
+/**
+ * The head of a city on the strip: the arms, the trunk coming down through the seal, and the tablet it ends on.
+ * Neither the tablet nor the picture has the trunk running through it.
+ */
+function drawHead(g: G, env: Env, s: Sheet, id: CityId): void {
+  drawArms(g, env, s, armsOf(id, s), STRIP.seal)
+  drawTrunk(g, s, 0, (s.tablet?.y ?? env.h) + 2, [STRIP.seal])
+  drawCitySeal(g, env, s, id, STRIP.seal)
+  drawInscription(g, env, s)
+}
+
+/** Where the ground lies in the plate of the gate, as a share of its height. */
+const GATE_SILL = 0.93
+
+/** A tablet's corner on the strip: the tone of its mark, and the rows its stroke runs along the side. */
+const CORNER = { mark: 0.5, side: 4 } as const
+
+/** Where a city's picture stands on a phone: under the tablet and its second line, whole, in the middle of the strip. */
+function band(id: CityId, env: Env): { top: number; height: number } {
+  return { top: pictureTop(id, env.w), height: STRIP_PICTURE[id] * env.w }
+}
+
+/** A plate as wide as the strip allows, standing on the foot of its band. */
+function whole(id: CityId, env: Env, lift = 0): Placed {
+  const { top, height } = band(id, env)
+  const width = env.w - 2 * STRIP.margin
+  const h = heightOf(id, width)
+  return { name: id, x: STRIP.margin, y: Math.round(top + height - lift - h), w: width, h }
+}
 function sealLabels(env: Env, s: Sheet, id: 'mainz' | 'darmstadt' | 'berlin', y: number): Label[] {
   const spec = SEALS[id]
   const r = SEAL_RADIUS
@@ -231,10 +306,9 @@ const grown = (env: Env, width: number): number => width * clamp(env.w / 1440, 1
 
 function mainzLayout(env: Env, s: Sheet): MainzLayout {
   if (env.narrow) {
-    const w = Math.min(env.w, 760)
-    // The seal, then the cathedral over its mirror.
-    const seal = 150
-    return { seal, dom: place('mainz', s.axis, seal + 62, w * 1.1), water: w * 0.24 }
+    // The seal, the tablet, then the cathedral over its mirror.
+    const water = env.w * 0.2
+    return { seal: STRIP.seal, dom: whole('mainz', env, water), water }
   }
   // The cathedral stands left of the trunk, under the seal's left arm, over the river.
   const seal = Math.round(env.h * 0.3)
@@ -260,7 +334,7 @@ function beside(s: Sheet, name: PlateName, most: number, bottom: number): number
 }
 
 function gateLayout(env: Env, s: Sheet): { seal: number; gate: Placed } {
-  if (env.narrow) return { seal: 150, gate: place('darmstadt', s.axis, 228, Math.min(env.w, 760) * 1.5) }
+  if (env.narrow) return { seal: STRIP.seal, gate: whole('darmstadt', env) }
   // Under the text, as wide as the window lets it be.
   const seal = Math.round(env.h * 0.3)
   const bottom = env.h - 48
@@ -269,7 +343,7 @@ function gateLayout(env: Env, s: Sheet): { seal: number; gate: Placed } {
 }
 
 function parkLayout(env: Env, s: Sheet): { seal: number; park: Placed } {
-  if (env.narrow) return { seal: 150, park: place('berlin', s.axis, 222, Math.min(env.w, 760) * 1.3) }
+  if (env.narrow) return { seal: STRIP.seal, park: whole('berlin', env) }
   const seal = Math.round(env.h * 0.3)
   const bottom = env.h - 36
   const width = beside(s, 'berlin', fit(env, s, 'berlin', grown(env, 1100), 30), bottom)
@@ -323,6 +397,14 @@ export const mainz: Scene & { fps: number } = {
     const s = sheet('mainz', env)
     const at = mainzLayout(env, s)
     settle('mainz', env)
+    if (env.narrow) {
+      drawHead(g, env, s, 'mainz')
+      drawRhine(g, env, at.dom, at.water)
+      drawPlate(g, env, at.dom)
+      // under the river the trunk goes on
+      drawTrunk(g, s, at.dom.y + at.dom.h + at.water + 8, env.h, [])
+      return
+    }
     drawRhine(g, env, at.dom, at.water)
     drawPlate(g, env, at.dom)
     clearZone(g, s)
@@ -385,6 +467,13 @@ export const darmstadt: Scene & { fps: number } = {
     const s = sheet('darmstadt', env)
     const at = gateLayout(env, s)
     settle('darmstadt', env)
+    if (env.narrow) {
+      drawHead(g, env, s, 'darmstadt')
+      // the gate stands across the way; the trunk goes on from its sill
+      const gate = drawPlate(g, env, at.gate)
+      drawTrunk(g, s, gate ? at.gate.y + at.gate.h * GATE_SILL : (s.tablet?.y ?? 0), env.h, [])
+      return
+    }
     drawPlate(g, env, at.gate)
     clearZone(g, s)
     drawArms(g, env, s, armsOf('darmstadt', s), at.seal)
@@ -411,6 +500,12 @@ export const berlin: Scene & { fps: number } = {
     const at = parkLayout(env, s)
     const wall = at.park.y + at.park.h * PLATES.berlin.top
     settle('berlin', env)
+    if (env.narrow) {
+      drawHead(g, env, s, 'berlin')
+      const park = drawPlate(g, env, at.park)
+      drawTrunk(g, s, park ? at.park.y + at.park.h * 0.95 : (s.tablet?.y ?? 0), env.h, [])
+      return
+    }
     drawArms(g, env, s, armsOf('berlin', s), at.seal)
     drawTrunk(g, s, 0, wall + 6, [at.seal, wall])
     drawCitySeal(g, env, s, 'berlin', at.seal)

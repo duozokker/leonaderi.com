@@ -19,6 +19,9 @@ describe('scene heights as CSS lengths', () => {
     expect(cssLength('clamp(400px, 50vh, 600px)', wide)).toBe(450)
     expect(cssLength('calc(100svh + 2 * 60px)', wide)).toBe(1020)
     expect(cssLength('calc((100vw - 32px) / 2)', phone)).toBe(179)
+    expect(cssLength('round(down, max(86svh, 560px), 10px)', phone)).toBe(720)
+    expect(cssLength('round(up, 721px, 10px)', phone)).toBe(730)
+    expect(cssLength('round(13px, 5px)', phone)).toBe(15)
   })
 
   it('refuses what it cannot read', () => {

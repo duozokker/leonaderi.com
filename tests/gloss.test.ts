@@ -3,6 +3,8 @@ import { initGloss } from '../src/gloss.ts'
 
 class Pointer extends Event {
   readonly pointerType: string
+  readonly pointerId = 1
+  readonly isPrimary = true
   constructor(type: string, pointerType: string) {
     super(type)
     this.pointerType = pointerType
@@ -98,16 +100,47 @@ describe('row selection and inscriptions', () => {
     expect(gloss.textContent).toBe('first line')
   })
 
-  it('changes the selected row on a completed touch click and holds it through a cancelled swipe', () => {
+  it('changes the selected row on a completed tap, and holds it through a swipe that the browser takes for scrolling', () => {
     const { dispatch, document, first, gloss, highlight, second, section } = setup()
-    dispatch(document, first, new Pointer('click', 'touch'))
-    dispatch(section, second, new Pointer('pointerover', 'touch'))
-    dispatch(section, second, new Pointer('pointerdown', 'touch'))
-    dispatch(section, second, new Pointer('pointercancel', 'touch'))
+    const tap = (target: typeof first): void => {
+      dispatch(document, target, new Pointer('pointerdown', 'touch'))
+      dispatch(document, target, new Pointer('pointerup', 'touch'))
+    }
+    tap(first)
     expect(highlight).toHaveBeenCalledExactlyOnceWith('berlin', 'first')
     expect(gloss.textContent).toBe('first line')
-    dispatch(document, second, new Pointer('click', 'touch'))
+    // a finger does not point
+    dispatch(section, second, new Pointer('pointerover', 'touch'))
+    // a scroll: the browser cancels the gesture
+    dispatch(document, second, new Pointer('pointerdown', 'touch'))
+    dispatch(document, second, new Pointer('pointercancel', 'touch'))
+    dispatch(document, second, new Pointer('pointerup', 'touch'))
+    expect(highlight).toHaveBeenCalledExactlyOnceWith('berlin', 'first')
+    expect(gloss.textContent).toBe('first line')
+    tap(second)
     expect(highlight).toHaveBeenLastCalledWith('berlin', 'second')
+    expect(gloss.textContent).toBe('second line')
+  })
+
+  it('asks nothing on a mouse\'s click, lets a tap decide over the focus an earlier tap left, and lets go on a tap on the paper', () => {
+    const { dispatch, document, first, gloss, highlight, second, section } = setup()
+    const tap = (target: typeof first): void => {
+      dispatch(document, target, new Pointer('pointerdown', 'touch'))
+      dispatch(document, target, new Pointer('pointerup', 'touch'))
+    }
+    dispatch(document, first, new Pointer('pointerdown', 'mouse'))
+    dispatch(document, first, new Pointer('pointerup', 'mouse'))
+    dispatch(document, first, new Pointer('click', 'mouse'))
+    expect(highlight).not.toHaveBeenCalled()
+    // the first row takes the focus its tap gives it, and keeps it where a tap elsewhere does not blur (Safari)
+    dispatch(section, first, new Event('focusin'))
+    tap(first)
+    expect(highlight).toHaveBeenLastCalledWith('berlin', 'first')
+    tap(second)
+    expect(highlight).toHaveBeenLastCalledWith('berlin', 'second')
+    expect(gloss.textContent).toBe('second line')
+    tap(document as unknown as typeof first)
+    expect(highlight).toHaveBeenLastCalledWith('berlin', null)
     expect(gloss.textContent).toBe('second line')
   })
 })

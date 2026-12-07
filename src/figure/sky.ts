@@ -61,11 +61,17 @@ function layoutFor(env: Env, cols: number, rows: number): Layout {
     scale: env.narrow ? env.w * 0.3 : Math.min(env.w * 0.13, 240),
     fade: [0.5, 0.86],
     quiet,
+    // on the strip the rings would cross every row at a slant: there the words stand in rows, each one whole
+    level: env.narrow,
+    light: env.narrow ? STRIP_LIGHT : undefined,
   })
   layout = { field, s, cols, rows, cw, ch }
   layoutKey = key
   return layout
 }
+
+/** On the strip the galaxy is dimmer: whole words fill a narrow field quickly, and it should stay a sky. */
+const STRIP_LIGHT = [0.3, 0.55] as const
 
 /** The words as one long line, for the rays. */
 const LINE = SKY_WORDS.join('  ') + '  '
@@ -84,6 +90,20 @@ function put(f: Frame, col: number, row: number, code: number, level: number): v
   f.inks[i] = level
 }
 
+/** Takes out whatever is set in the cells beside `col` and in it, each to the end of its word. */
+function clearWord(f: Frame, col: number, row: number): void {
+  const at = (c: number): number => row * f.cols + c
+  const set = (c: number): boolean => c >= 0 && c < f.cols && f.inks[at(c)] > 0 && f.codes[at(c)] !== SPACE
+  for (const [from, step] of [[col, -1], [col + 1, 1]] as const) {
+    for (let c = from; set(c) || c === from || c === from + step; c += step) {
+      if (c < 0 || c >= f.cols) break
+      if (!set(c) && c !== from && c !== from + step) break
+      f.codes[at(c)] = SPACE
+      f.inks[at(c)] = 0
+    }
+  }
+}
+
 function compose(env: Env, cols: number, rows: number): Frame {
   const key = `${env.t}:${env.second}:${cols}:${rows}:${env.w}:${env.h}:${state.arrived ?? -1}:${env.night ? moonPhase(env.date).toFixed(3) : ''}`
   if (frame && frame.key === key) return frame
@@ -100,7 +120,8 @@ function compose(env: Env, cols: number, rows: number): Frame {
   const reach = Math.hypot(env.w, env.h)
   const rising = risingRays()
   const from = s.crownR * BURST
-  for (let k = 0; k < rising.length; k++) {
+  // (Not on the strip: at that width a slanted line of words is letters strewn about.)
+  for (let k = 0; k < (env.narrow ? 0 : rising.length); k++) {
     const phi = rising[k]
     const sin = Math.sin(phi)
     const cos = Math.cos(phi)
@@ -154,6 +175,8 @@ function compose(env: Env, cols: number, rows: number): Frame {
   const bottom = Math.floor((s.crownY - s.crownR * 1.3) / ch)
   const rise = Math.floor(t * 1.5)
   for (let row = top; row <= bottom; row++) {
+    // Among whole words the thread keeps a clear cell on either side: a word that would touch it is not set.
+    if (env.narrow) clearWord(f, column, row)
     const code = THREAD.charCodeAt(mod(row + rise, THREAD.length))
     const near = (row - top) / Math.max(1, bottom - top)
     if (code === SPACE) {
@@ -198,9 +221,11 @@ type Rocket = { x: number; top: number; w: number; h: number; burn: number }
 const ROCKET = { w: 72, h: 391 }
 
 function rocket(env: Env, s: Sheet): Rocket | null {
-  const h = env.narrow ? clamp(env.h * 0.36, 170, 300) : clamp(env.h * 0.5, 300, 500)
+  // Not on the strip: there is no ground beside the crown that its rays leave free, and it would stand in them.
+  if (env.narrow) return null
+  const h = clamp(env.h * 0.5, 300, 500)
   const w = (h * ROCKET.w) / ROCKET.h
-  const x = env.narrow ? Math.max(w * 0.9, env.w * 0.15) : (TEXT.wide + 28 + s.axis - s.crownR * 4.4) / 2
+  const x = (TEXT.wide + 28 + s.axis - s.crownR * 4.4) / 2
   const since = state.arrived === null || env.still ? 0 : env.t - state.arrived
   // It stands, then burns without moving, then climbs away.
   const burn = clamp((since - 2.2) / 1.3, 0, 1)
