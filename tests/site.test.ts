@@ -26,6 +26,7 @@ const LINKS = [
   'https://github.com/Artesiana/bridge-anything',
   'https://www.kontaktscanner.de',
   'https://github.com/duozokker/skill-viewer',
+  'https://github.com/duozokker/zack',
   'https://github.com/duozokker/Thesis-FlashGen',
   'https://github.com/duozokker/DiscordWallet',
   'https://github.com/duozokker/blockchain-facharbeit',
@@ -58,7 +59,7 @@ describe('the page', () => {
 
   it('gives every row a key of its own, so a scene can answer to it', () => {
     const rows = [...index.matchAll(/<ul class="(?:rows|works)">([\s\S]*?)<\/ul>/g)].flatMap((m) => m[1].match(/<li\b[^>]*>/g) ?? [])
-    expect(rows.length).toBe(9 + 5 + 4 + 3)
+    expect(rows.length).toBe(10 + 5 + 4 + 3)
     const keys = rows.map((li) => /data-symbol="([a-z0-9]+)"/i.exec(li)?.[1])
     expect(keys.every(Boolean)).toBe(true)
     expect(new Set(keys).size).toBe(keys.length)
@@ -73,7 +74,7 @@ describe('the page', () => {
   it('gives every row and every header line a second line, kept in the page', () => {
     const lists = [...index.matchAll(/<ul class="(rows|works)">([\s\S]*?)<\/ul>/g)]
     const rows = lists.flatMap((m) => (m[2].match(/<li\b[\s\S]*?<\/li>/g) ?? []).map((li) => ({ kind: m[1], li })))
-    expect(rows).toHaveLength(9 + 5 + 4 + 3)
+    expect(rows).toHaveLength(10 + 5 + 4 + 3)
     for (const { kind, li } of rows) {
       // a product's line is written into the wide slot of the bottom block, so it may run to three short lines
       const most = kind === 'works' ? 112 : 90
@@ -183,9 +184,9 @@ describe('the page', () => {
     expect(await visit({ ...phone, height: 375 })).toEqual([9273, 9367, 9273, 9367])
   })
 
-  it('lists the nine products in the order of the nodes', () => {
+  it('keeps the nine nodes in order and lists Zack after them', () => {
     const symbols = [...index.matchAll(/<li data-symbol="([A-Za-z0-9]{2})"/g)].map((m) => m[1])
-    expect(symbols).toEqual(['Sb', 'Ar', 'A2', 'Md', 'Tr', 'Pb', 'Ba', 'Ks', 'Sv'])
+    expect(symbols).toEqual(['Sb', 'Ar', 'A2', 'Md', 'Tr', 'Pb', 'Ba', 'Ks', 'Sv', 'Zk'])
   })
 
   it('has a box for every scene of the figure, in its order, the ways as bare sections between the places', () => {
